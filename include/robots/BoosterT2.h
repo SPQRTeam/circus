@@ -247,7 +247,8 @@ class BoosterT2 : public Robot {
 
         void sendMessageSHM(bool publishImages) override {
             const BoosterT2SharedState state{pose->toSharedState(),   imu->toSharedState(),      joints->toSharedState<kBoosterT2JointCount>(),
-                                             oracle->toSharedState(), headPose->toSharedState(), rgbCameraInfo->toSharedState(), mujData_->time};
+                                             oracle->toSharedState(), headPose->toSharedState(), rgbCameraInfo->toSharedState(),
+                                             mujData_->time};
             state_writer_.write(&state, sizeof(state));
 
             // Camera frames don't change between physics substeps -- rendering
