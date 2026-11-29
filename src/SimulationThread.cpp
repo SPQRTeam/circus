@@ -80,7 +80,8 @@ void SimulationThread::run() {
     while (running_) {
         if (!paused_) {
             // DEBUG
-            // auto stepsStart = clock::now();
+            auto stepsStart = clock::now();
+            double sendLastMs = 0.0, recvLastMs = 0.0, sendOthersMs = 0.0, recvOthersMs = 0.0;
 
             for (int i = 0; i < kControlDecimation; ++i) {
                 mj_step1(model_, data_);
@@ -103,14 +104,28 @@ void SimulationThread::run() {
                 // Never publish them if disabled (--no-images).
                 const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
 
+                auto t0 = clock::now();
                 RobotManager::instance().sendStateMessages(publishImages);
+                auto t1 = clock::now();
                 RobotManager::instance().receiveCommandMessages();
+                auto t2 = clock::now();
+                const double sendMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+                const double recvMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+                if (i == kControlDecimation - 1) {
+                    sendLastMs = sendMs;
+                    recvLastMs = recvMs;
+                } else {
+                    sendOthersMs += sendMs;
+                    recvOthersMs += recvMs;
+                }
             }
             // DEBUG: real time spent computing kControlDecimation physics steps, vs. the sim-time budget they represent.
-            // double stepsElapsedMs = std::chrono::duration<double, std::milli>(clock::now() - stepsStart).count();
-            // double stepsBudgetMs = kControlDecimation * sim_dt * 1000.0;
-            // std::cout << "[SimulationThread] tutto il ciclo impiega " << stepsElapsedMs << " ms (sim-time budget " << stepsBudgetMs << " ms)" <<
-            // std::endl;
+            double stepsElapsedMs = std::chrono::duration<double, std::milli>(clock::now() - stepsStart).count();
+            double stepsBudgetMs = kControlDecimation * sim_dt * 1000.0;
+            std::cout << "[SimulationThread] tutto il ciclo impiega " << stepsElapsedMs << " ms (sim-time budget " << stepsBudgetMs << " ms)"
+                      << " | ultimo substep: send " << sendLastMs << " ms, recv " << recvLastMs << " ms"
+                      << " | altri " << (kControlDecimation - 1) << " substep (somma): send " << sendOthersMs << " ms, recv " << recvOthersMs
+                      << " ms" << std::endl;
 
             next_step_time += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kTimestepPolicy));
             std::this_thread::sleep_until(next_step_time);

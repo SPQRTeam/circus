@@ -157,8 +157,8 @@ class Joints : public Sensor {
         }
 
         template <size_t N>
-        JointState<N> toSharedState() const {
-            JointState<N> data;
+        void toSharedState(JointState<N>& data) const {
+            data = {};
             const size_t n = std::min(N, size);
             for (size_t i = 0; i < n; ++i) {
                 data.position[i] = position[i];
@@ -166,7 +166,6 @@ class Joints : public Sensor {
                 data.acceleration[i] = acceleration[i];
                 data.torque[i] = torque[i];
             }
-            return data;
         }
 
         Eigen::VectorXd getPosition() const {

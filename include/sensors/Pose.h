@@ -67,8 +67,8 @@ class Pose : public Sensor {
 
         // Row-major matrix flattening, matching doSerialize()'s element order
         // (Eigen's own Map/storage is column-major, so this is spelled out explicitly).
-        PoseData toSharedState() const {
-            PoseData data;
+        void toSharedState(PoseData& data) const {
+            data = {};
             for (int i = 0; i < 3; ++i) {
                 data.position[i] = position(i);
                 data.eulerOrientation[i] = eulerOrientation(i);
@@ -86,7 +86,6 @@ class Pose : public Sensor {
                     data.transformationMatrix[r * 4 + c] = transformationMatrix(r, c);
                 }
             }
-            return data;
         }
 
         Eigen::Vector3d getPosition() const {

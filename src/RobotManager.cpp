@@ -92,9 +92,12 @@ void RobotManager::receiveCommandMessages() {
 }
 
 void RobotManager::sendStateMessagesSHM(bool publishImages) {
+    std::unique_lock lock(mutex_);
     for (auto& r : robots_) {
-        std::unique_lock lock(mutex_);
-        r->sendMessageSHM(publishImages);
+        r->sendMessageSHM();
+        if (publishImages) {
+            r->sendImagesSHM();
+        }
     }
 }
 
@@ -140,7 +143,7 @@ void RobotManager::receiveCommandMessagesSHM() {
                     if (!pendingRobots.count(r->name))
                         continue;
                     std::cout << "[receiveCommandMessagesSHM] Timeout, resending state to: " << r->name << std::endl;
-                    r->sendMessageSHM(true);
+                    r->sendMessageSHM();
                 }
                 windowStart = std::chrono::steady_clock::now();
             }
@@ -346,7 +349,7 @@ void RobotManager::waitRobotConnectionsSHM() {
             for (auto& r : robots_) {
                 if (pendingRobots.count(r->name) && r->hasConnectSignalSHM()) {
                     r->isConnected = true;
-                    r->sendMessageSHM(true);
+                    r->sendMessageSHM();
                     pendingRobots.erase(r->name);
                     std::cout << "Connected Robot (shm): " << r->name << "\n";
                 }

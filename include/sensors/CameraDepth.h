@@ -6,7 +6,10 @@
 #include <QImage>
 #include <QOpenGLFunctions>
 #include <algorithm>
+#include <bit>
+#include <cstring>
 #include <limits>
+#include <mutex>
 #include <msgpack.hpp>
 #include <string>
 #include <vector>
@@ -94,20 +97,23 @@ class CameraDepth : public Sensor {
             float max_u16 = static_cast<float>(std::numeric_limits<uint16_t>::max());
 
             // Resample offscreen depth to camera resolution and convert to metric depth.
-            for (int y = 0; y < h; y++) {
-                int srcY = static_cast<int>((static_cast<float>(y) / static_cast<float>(h)) * static_cast<float>(viewHeight));
-                srcY = std::clamp(srcY, 0, viewHeight - 1);
-                int srcRow = (viewHeight - 1 - srcY) * viewWidth;  // flip y-axis
-                int dstRow = y * w;
-                for (int x = 0; x < w; x++) {
-                    int srcX = static_cast<int>((static_cast<float>(x) / static_cast<float>(w)) * static_cast<float>(viewWidth));
-                    srcX = std::clamp(srcX, 0, viewWidth - 1);
-                    float z_raw = tempDepth[srcRow + srcX];
-                    float z_converted = (znear * zfar) / (zfar - z_raw * (zfar - znear));
-                    depthNormalized[dstRow + x] = z_converted;
+            {
+                std::lock_guard<std::mutex> lock(depthMutex_);
+                for (int y = 0; y < h; y++) {
+                    int srcY = static_cast<int>((static_cast<float>(y) / static_cast<float>(h)) * static_cast<float>(viewHeight));
+                    srcY = std::clamp(srcY, 0, viewHeight - 1);
+                    int srcRow = (viewHeight - 1 - srcY) * viewWidth;  // flip y-axis
+                    int dstRow = y * w;
+                    for (int x = 0; x < w; x++) {
+                        int srcX = static_cast<int>((static_cast<float>(x) / static_cast<float>(w)) * static_cast<float>(viewWidth));
+                        srcX = std::clamp(srcX, 0, viewWidth - 1);
+                        float z_raw = tempDepth[srcRow + srcX];
+                        float z_converted = (znear * zfar) / (zfar - z_raw * (zfar - znear));
+                        depthNormalized[dstRow + x] = z_converted;
 
-                    const float depthMillimetres = std::clamp(z_converted * kMillimetresPerMetre, 0.0f, max_u16);
-                    depth[dstRow + x] = static_cast<uint16_t>(depthMillimetres);
+                        const float depthMillimetres = std::clamp(z_converted * kMillimetresPerMetre, 0.0f, max_u16);
+                        depth[dstRow + x] = static_cast<uint16_t>(depthMillimetres);
+                    }
                 }
             }
 
@@ -136,14 +142,10 @@ class CameraDepth : public Sensor {
             return depth;
         }
 
-        std::vector<unsigned char> getDepth16UC1() const {
+        void copyDepth16UC1To(uint8_t* dst) const {
+            static_assert(std::endian::native == std::endian::little, "16UC1 depth is published as little-endian uint16");
             std::lock_guard<std::mutex> lock(depthMutex_);
-            std::vector<unsigned char> bytes(depth.size() * sizeof(uint16_t));
-            for (size_t i = 0; i < depth.size(); ++i) {
-                bytes[i * 2 + 0] = static_cast<unsigned char>(depth[i] & 0xFF);
-                bytes[i * 2 + 1] = static_cast<unsigned char>((depth[i] >> 8) & 0xFF);
-            }
-            return bytes;
+            std::memcpy(dst, depth.data(), depth.size() * sizeof(uint16_t));
         }
 
         int getWidth() const {

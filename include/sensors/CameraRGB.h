@@ -108,6 +108,15 @@ class CameraRGB : public Sensor {
             return image;
         }
 
+        size_t imageBytes() const {
+            return image.size();
+        }
+
+        void copyImageTo(uint8_t* dst) const {
+            std::lock_guard<std::mutex> lock(imageMutex_);
+            std::memcpy(dst, image.data(), image.size());
+        }
+
         int getWidth() const {
             return w;
         }

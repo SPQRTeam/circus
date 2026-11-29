@@ -5,6 +5,9 @@
 #include <qnamespace.h>
 #include <qpoint.h>
 
+#include <chrono>
+#include <iostream>
+
 #include "RobotManager.h"
 #include "sensors/Sensor.h"
 
@@ -39,6 +42,14 @@ void SimulationViewport::resizeGL(int w, int h) {
 }
 
 void SimulationViewport::paintGL() {
+    using clock = std::chrono::steady_clock;
+    static auto windowStart = clock::now();
+    static int frameCount = 0;
+    static double paintTotalMs = 0.0;
+    static double camerasTotalMs = 0.0;
+
+    const auto paintStart = clock::now();
+
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -48,25 +59,42 @@ void SimulationViewport::paintGL() {
     mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
     mjr_render(viewport, scene, context);
 
-    if (!camerasEnabled_)
-        return;
+    const auto camerasStart = clock::now();
 
-    // Render cameras offscreen and save images
-    for (int i = 0; i < RobotManager::instance().getRobots().size(); ++i) {
-        auto robot = RobotManager::instance().getRobots()[i];
+    if (camerasEnabled_) {
+        // Render cameras offscreen and save images
+        for (int i = 0; i < RobotManager::instance().getRobots().size(); ++i) {
+            auto robot = RobotManager::instance().getRobots()[i];
 
-        std::map<std::string, Sensor*> sensors = robot->getSensors();
-        CameraRGB* rgbCamera = dynamic_cast<CameraRGB*>(sensors["rgb_camera"]);
-        CameraDepth* depthCamera = dynamic_cast<CameraDepth*>(sensors["depth_camera"]);
+            std::map<std::string, Sensor*> sensors = robot->getSensors();
+            CameraRGB* rgbCamera = dynamic_cast<CameraRGB*>(sensors["rgb_camera"]);
+            CameraDepth* depthCamera = dynamic_cast<CameraDepth*>(sensors["depth_camera"]);
 
-        if (rgbCamera)
-            rgbCamera->render();
-        if (depthCamera)
-            depthCamera->render();
+            if (rgbCamera)
+                rgbCamera->render();
+            if (depthCamera)
+                depthCamera->render();
+        }
+
+        // Restore main viewport scene
+        mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
     }
 
-    // Restore main viewport scene
-    mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
+    const auto paintEnd = clock::now();
+    ++frameCount;
+    paintTotalMs += std::chrono::duration<double, std::milli>(paintEnd - paintStart).count();
+    camerasTotalMs += std::chrono::duration<double, std::milli>(paintEnd - camerasStart).count();
+
+    const double windowSec = std::chrono::duration<double>(paintEnd - windowStart).count();
+    if (windowSec >= 1.0) {
+        std::cout << "[SimulationViewport] " << frameCount / windowSec << " frame/s (immagini pubblicate/s per robot: "
+                  << (camerasEnabled_ ? frameCount / windowSec : 0.0) << ") | paintGL medio " << paintTotalMs / frameCount
+                  << " ms, di cui camere " << camerasTotalMs / frameCount << " ms" << std::endl;
+        windowStart = paintEnd;
+        frameCount = 0;
+        paintTotalMs = 0.0;
+        camerasTotalMs = 0.0;
+    }
 }
 
 void SimulationViewport::wheelEvent(QWheelEvent* event) {

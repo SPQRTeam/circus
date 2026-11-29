@@ -78,8 +78,8 @@ class CameraInfo : public Sensor {
             return msgpack::object(data, z);
         }
 
-        CameraInfoData toSharedState() const {
-            CameraInfoData data;
+        void toSharedState(CameraInfoData& data) const {
+            data = {};
             data.height = static_cast<uint32_t>(height_);
             data.width = static_cast<uint32_t>(width_);
             std::strncpy(data.distortionModel, "plumb_bob", sizeof(data.distortionModel) - 1);
@@ -89,7 +89,6 @@ class CameraInfo : public Sensor {
             std::memcpy(data.k, k, sizeof(k));
             std::memcpy(data.r, r, sizeof(r));
             std::memcpy(data.p, p, sizeof(p));
-            return data;
         }
 
         int getWidth() const {

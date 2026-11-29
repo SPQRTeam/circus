@@ -43,13 +43,12 @@ class Imu : public Sensor {
             return msgpack::object(imu_data, z);
         }
 
-        ImuData toSharedState() const {
-            ImuData data;
+        void toSharedState(ImuData& data) const {
+            data = {};
             for (int i = 0; i < 3; ++i) {
                 data.linearAcceleration[i] = linearAcceleration(i);
                 data.angularVelocity[i] = angularVelocity(i);
             }
-            return data;
         }
 
         Eigen::Vector3d getLinearAcceleration() const {

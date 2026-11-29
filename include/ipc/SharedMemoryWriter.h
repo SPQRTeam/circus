@@ -48,8 +48,8 @@ class SharedMemoryWriter {
             close_();
         }
 
-        // slot_bytes: exact size in bytes of the payload every write() call must
-        // supply, fixed for the segment's lifetime.
+        // slot_bytes: exact size in bytes of the payload in each slot, fixed for
+        // the segment's lifetime.
         void configure(const std::string& path, size_t slot_bytes, Meta meta = {}, int ring_slots = 3) {
             if (ring_slots <= 0) {
                 throw std::invalid_argument("Invalid shared-memory configuration");
@@ -103,21 +103,28 @@ class SharedMemoryWriter {
             return header_ != nullptr;
         }
 
-        // Writes bytes into one slot, published with a single seq bump. bytes must
-        // equal the slot_bytes passed to configure(); a mismatch is dropped rather
-        // than writing a partial slot.
-        void write(const void* data, size_t bytes) {
-            if (!header_ || bytes != header_->slot_bytes) {
-                return;
+        // In-place write, without an intermediate buffer: slot() returns the slot
+        // that will be published next (readers keep seeing the previous one), the
+        // caller fills it directly, then write() makes it visible to readers.
+        // Returns nullptr if not configured or if T doesn't fit in a slot.
+        template <typename T = uint8_t>
+        T* slot() {
+            static_assert(std::is_trivially_copyable_v<T>, "slot<T>() requires a trivially-copyable T");
+            if (!header_ || sizeof(T) > header_->slot_bytes) {
+                return nullptr;
             }
-
             const uint64_t next_seq = __atomic_load_n(&header_->seq, __ATOMIC_RELAXED) + 1;
             const uint32_t slot_idx = static_cast<uint32_t>(next_seq % header_->slot_count);
             uint8_t* slots_base = static_cast<uint8_t*>(map_ptr_) + sizeof(Header);
-            uint8_t* dst = slots_base + static_cast<size_t>(slot_idx) * header_->slot_bytes;
+            return reinterpret_cast<T*>(slots_base + static_cast<size_t>(slot_idx) * header_->slot_bytes);
+        }
 
-            std::memcpy(dst, data, bytes);
-            __atomic_store_n(&header_->seq, next_seq, __ATOMIC_RELEASE);
+        void write() {
+            if (!header_) {
+                return;
+            }
+            // RELEASE: everything written into the slot is visible before the new seq.
+            __atomic_store_n(&header_->seq, __atomic_load_n(&header_->seq, __ATOMIC_RELAXED) + 1, __ATOMIC_RELEASE);
         }
 
     private:

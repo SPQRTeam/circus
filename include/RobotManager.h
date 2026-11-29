@@ -50,8 +50,6 @@ class RobotManager {
         int getRobotFd(const std::string& name) const;  // -1 se sconosciuto
         void removeRobotFd(int fd);
 
-        // publishImages: forwarded to each robot's sendMessageSHM() (ignored in
-        // socket mode, which never sends images) -- see Robot::sendMessageSHM().
         void sendStateMessages(bool publishImages);
         void receiveCommandMessages();
         void waitRobotConnections();

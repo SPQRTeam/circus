@@ -111,8 +111,8 @@ class Oracle : public Sensor {
             }
         }
 
-        OracleData toSharedState() const {
-            OracleData data;
+        void toSharedState(OracleData& data) const {
+            data = {};
             for (int i = 0; i < 3; ++i) {
                 data.ballPosition[i] = ballPosition(i);
             }
@@ -135,7 +135,6 @@ class Oracle : public Sensor {
                 fillEntry_(data.goalPosts[data.goalPostCount++], postName, localPos);
             }
 
-            return data;
         }
 
         Eigen::Vector3d getBallPosition() const {

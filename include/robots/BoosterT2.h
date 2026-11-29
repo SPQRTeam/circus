@@ -72,7 +72,7 @@ struct BoosterT2StateMeta {
 constexpr uint32_t kBoosterT2ImageSchemaId = 0xB0057E74;
 
 // Describes the camera frames that ride in the image segment, in the order
-// sendMessageSHM() writes them. Per-robot by design: another robot type
+// sendImagesSHM() writes them. Per-robot by design: another robot type
 // declares its own <Robot>ImageMeta with however many streams it actually has
 // (the mechanism is generic; only the payload is robot-specific). If a robot
 // ever needs a stream count that varies at runtime, bound it the way
@@ -184,10 +184,9 @@ class BoosterT2 : public Robot {
                 const uint32_t height = static_cast<uint32_t>(rgbCamera->getHeight());
                 const size_t rgbBytes = static_cast<size_t>(width) * height * 3;
                 const size_t depthBytes = static_cast<size_t>(width) * height * 2;
-                imageBuffer_.resize(rgbBytes + depthBytes);
 
                 // Configuration of shm channels
-                image_writer_.configure(image_shm_path, imageBuffer_.size(),
+                image_writer_.configure(image_shm_path, rgbBytes + depthBytes,
                                         BoosterT2ImageMeta{kBoosterT2ImageSchemaId, ImageMeta{width, height, 3}, ImageMeta{width, height, 2}});
                 state_writer_.configure(send_shm_path, sizeof(BoosterT2SharedState), BoosterT2StateMeta{});
                 command_reader_.configure(receive_shm_path);
@@ -245,22 +244,29 @@ class BoosterT2 : public Robot {
             return msg;
         }
 
-        void sendMessageSHM(bool publishImages) override {
-            const BoosterT2SharedState state{pose->toSharedState(),   imu->toSharedState(),      joints->toSharedState<kBoosterT2JointCount>(),
-                                             oracle->toSharedState(), headPose->toSharedState(), rgbCameraInfo->toSharedState(), mujData_->time};
-            state_writer_.write(&state, sizeof(state));
-
-            // Camera frames don't change between physics substeps -- rendering
-            // happens on the GUI thread on its own cadence -- so only copy and
-            // publish them once per control step, not on every substep.
-            if (!publishImages) {
+        void sendMessageSHM() override {
+            BoosterT2SharedState* state = state_writer_.slot<BoosterT2SharedState>();
+            if (!state) {
                 return;
             }
-            const auto& rgbFrame = rgbCamera->getImage();
-            const auto& depthFrame = depthCamera->getDepth16UC1();
-            std::memcpy(imageBuffer_.data(), rgbFrame.data(), rgbFrame.size());
-            std::memcpy(imageBuffer_.data() + rgbFrame.size(), depthFrame.data(), depthFrame.size());
-            image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
+            pose->toSharedState(state->pose);
+            imu->toSharedState(state->imu);
+            joints->toSharedState(state->joints);
+            oracle->toSharedState(state->oracle);
+            headPose->toSharedState(state->headPose);
+            rgbCameraInfo->toSharedState(state->cameraInfo);
+            state->simTime = mujData_->time;
+            state_writer_.write();
+        }
+
+        void sendImagesSHM() override {
+            uint8_t* image = image_writer_.slot();
+            if (!image) {
+                return;
+            }
+            rgbCamera->copyImageTo(image);
+            depthCamera->copyDepth16UC1To(image + rgbCamera->imageBytes());
+            image_writer_.write();
         }
 
         std::map<std::string, Sensor*> getSensors() override {
@@ -301,7 +307,6 @@ class BoosterT2 : public Robot {
         std::string shm_dir_;
         SharedMemoryWriter<BoosterT2StateMeta> state_writer_;
         SharedMemoryWriter<BoosterT2ImageMeta> image_writer_;
-        std::vector<uint8_t> imageBuffer_;  // persistent rgb+depth concat buffer for image_writer_
         SharedMemoryReader<> command_reader_;
 };
 

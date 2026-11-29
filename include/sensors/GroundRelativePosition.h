@@ -55,12 +55,11 @@ class GroundRelativePosition : public Sensor {
             return msgpack::object(data, z);
         }
 
-        GroundRelativePositionData toSharedState() const {
-            GroundRelativePositionData data;
+        void toSharedState(GroundRelativePositionData& data) const {
+            data = {};
             for (int i = 0; i < 3; ++i) {
                 data.position[i] = position_(i);
             }
-            return data;
         }
 
         Eigen::Vector3d getPosition() const {
