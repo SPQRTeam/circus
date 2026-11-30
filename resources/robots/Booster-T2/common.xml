@@ -27,12 +27,20 @@
              pads are cut out of their link's mesh into meshes of their own, so they can have their own color. The neck
              and the trunk bottom are the parts they are on the real T2, cut through the wall along their seams, and the
              rest of Booster's meshes is as it was. The torso is the shell's material in pearl white, as on the real T2,
-             wherever SceneParser doesn't paint it with the team color. -->
-        <material name="Booster-T2_light" rgba="0.25 0.24 0.235 1" specular="0.4" shininess="0.4"/>
-        <material name="Booster-T2_pearl" rgba="0.85 0.85 0.86 1" specular="0.4" shininess="0.4"/>
-        <material name="Booster-T2_head" rgba="0.2 0.19 0.185 1" specular="0.4" shininess="0.4"/>
-        <material name="Booster-T2_visor" rgba="0.03 0.03 0.035 1" specular="1" shininess="0.9"/>
-        <material name="Booster-T2_dark" rgba="0.1 0.1 0.1 1" specular="0.05" shininess="0.2"/>
+             wherever SceneParser doesn't paint it with the team color.
+
+             The materials are those of the T2 reference model (booster_t2.glb), one for one. Its colors are linear, as
+             glTF's are, while MuJoCo draws rgba as it is: each color was converted to sRGB, then adjusted so that, under
+             SceneParser's lighting, the part looks on screen as it does in a PBR render of the reference model (MuJoCo's
+             ambient light lifts the dark parts, which PBR keeps dark). Specular and shininess stand in for roughness. -->
+        <material name="Booster-T2_shell" rgba="0.46 0.44 0.41 1" specular="0.3" shininess="0.4"/>
+        <material name="Booster-T2_pearl" rgba="0.91 0.9 0.91 1" specular="0.3" shininess="0.4"/>
+        <material name="Booster-T2_head" rgba="0.49 0.47 0.45 1" specular="0.4" shininess="0.6"/>
+        <material name="Booster-T2_visor" rgba="0.15 0.15 0.15 1" specular="1" shininess="0.95"/>
+        <material name="Booster-T2_black" rgba="0.12 0.12 0.12 1" specular="0.15" shininess="0.3"/>
+        <material name="Booster-T2_knee_plate" rgba="0.07 0.07 0.07 1" specular="0.35" shininess="0.3"/>
+        <material name="Booster-T2_joint" rgba="0.24 0.22 0.2 1" specular="0.3" shininess="0.4"/>
+        <material name="Booster-T2_logo" rgba="0.6 0.6 0.6 1" specular="0.2" shininess="0.5"/>
         <material name="Booster-T2_white" rgba="1 1 1 1"/>
         <material name="Booster-T2_transparent" rgba="0.5 0.5 0.5 1"/>
 
