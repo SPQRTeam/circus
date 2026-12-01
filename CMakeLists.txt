@@ -142,37 +142,54 @@ else()
 endif()
 
 # -------------------- GameController (official C API, built from the external/GameController submodule)
+# Only soccer games need it. It is built when the framework has the GameController submodule, and can
+# be turned off (e.g. for frameworks without soccer): circus then runs general scenes only, without
+# the referee, its header panel and its tool.
 set(GC_ROOT "${CMAKE_SOURCE_DIR}/../GameController")
-if(APPLE)
-  set(GC_API_LIBRARY "${GC_ROOT}/target/release/libgame_controller_api.dylib")
+if(EXISTS "${GC_ROOT}/game_controller_api")
+  set(_gc_default ON)
 else()
-  set(GC_API_LIBRARY "${GC_ROOT}/target/release/libgame_controller_api.so")
+  set(_gc_default OFF)
 endif()
+option(CIRCUS_WITH_GAMECONTROLLER "Build the official GameController (needed by soccer scenes)" ${_gc_default})
 
-find_program(CARGO_EXECUTABLE cargo REQUIRED)
-file(GLOB_RECURSE GC_API_SOURCES CONFIGURE_DEPENDS
-  "${GC_ROOT}/game_controller_api/src/*.rs"
-  "${GC_ROOT}/game_controller_core/src/*.rs"
-  "${GC_ROOT}/game_controller_msgs/src/*.rs"
-  "${GC_ROOT}/game_controller_autoreferee/src/*.rs"
-)
-add_custom_command(
-  OUTPUT "${GC_API_LIBRARY}"
-  COMMAND ${CARGO_EXECUTABLE} build --release --package game_controller_api
-  WORKING_DIRECTORY "${GC_ROOT}"
-  DEPENDS ${GC_API_SOURCES}
-  COMMENT "Building GameController C API"
-  VERBATIM
-)
-add_custom_target(game_controller_api_build DEPENDS "${GC_API_LIBRARY}")
+if(CIRCUS_WITH_GAMECONTROLLER)
+  if(APPLE)
+    set(GC_API_LIBRARY "${GC_ROOT}/target/release/libgame_controller_api.dylib")
+  else()
+    set(GC_API_LIBRARY "${GC_ROOT}/target/release/libgame_controller_api.so")
+  endif()
 
-add_library(game_controller_api SHARED IMPORTED GLOBAL)
-set_target_properties(game_controller_api PROPERTIES
-  IMPORTED_LOCATION "${GC_API_LIBRARY}"
-  INTERFACE_INCLUDE_DIRECTORIES "${GC_ROOT}/game_controller_api/headers;${GC_ROOT}/game_controller_msgs/headers"
-)
-add_dependencies(game_controller_api game_controller_api_build)
-add_compile_definitions(GC_CONFIG_DIR="${GC_ROOT}/config")
+  find_program(CARGO_EXECUTABLE cargo REQUIRED)
+  file(GLOB_RECURSE GC_API_SOURCES CONFIGURE_DEPENDS
+    "${GC_ROOT}/game_controller_api/src/*.rs"
+    "${GC_ROOT}/game_controller_core/src/*.rs"
+    "${GC_ROOT}/game_controller_msgs/src/*.rs"
+    "${GC_ROOT}/game_controller_autoreferee/src/*.rs"
+  )
+  add_custom_command(
+    OUTPUT "${GC_API_LIBRARY}"
+    COMMAND ${CARGO_EXECUTABLE} build --release --package game_controller_api
+    WORKING_DIRECTORY "${GC_ROOT}"
+    DEPENDS ${GC_API_SOURCES}
+    COMMENT "Building GameController C API"
+    VERBATIM
+  )
+  add_custom_target(game_controller_api_build DEPENDS "${GC_API_LIBRARY}")
+
+  add_library(game_controller_api SHARED IMPORTED GLOBAL)
+  set_target_properties(game_controller_api PROPERTIES
+    IMPORTED_LOCATION "${GC_API_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${GC_ROOT}/game_controller_api/headers;${GC_ROOT}/game_controller_msgs/headers"
+  )
+  add_dependencies(game_controller_api game_controller_api_build)
+  add_compile_definitions(GC_CONFIG_DIR="${GC_ROOT}/config")
+  add_compile_definitions(CIRCUS_WITH_GAMECONTROLLER=1)
+  message(STATUS "GameController: enabled (${GC_ROOT})")
+else()
+  add_compile_definitions(CIRCUS_WITH_GAMECONTROLLER=0)
+  message(STATUS "GameController: disabled, soccer scenes are not available")
+endif()
 
 # ======================= CIRCUS LIBRARY ============================================================
 
@@ -212,6 +229,12 @@ if(BINDINGS_SRC)
   list(REMOVE_ITEM SOURCES "${BINDINGS_SRC}")
 endif()
 
+# Without the GameController, leave out the code that uses its C API
+if(NOT CIRCUS_WITH_GAMECONTROLLER)
+  list(REMOVE_ITEM SOURCES "${_src_dir}/GameControllerBridge.cpp")
+  list(FILTER HEADERS EXCLUDE REGEX "/(GameControllerBridge|GameControllerActions|GameControllerTool|GameControllerPanelHeader[A-Za-z]*)\\.h$")
+endif()
+
 
 # -------------------- Libraries to link everywhere
 set(_EXTRA_LIBS
@@ -226,8 +249,10 @@ set(_EXTRA_LIBS
   ${_PUGI_TGT}
   CURL::libcurl
   nlohmann_json::nlohmann_json
-  game_controller_api
 )
+if(CIRCUS_WITH_GAMECONTROLLER)
+  list(APPEND _EXTRA_LIBS game_controller_api)
+endif()
 
 # Add util library for PTY support on Linux
 if(UNIX AND NOT APPLE)

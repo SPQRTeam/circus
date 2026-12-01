@@ -19,6 +19,9 @@
 #include <vector>
 
 #include "Constants.h"
+#if CIRCUS_WITH_GAMECONTROLLER
+#include "GameControllerBridge.h"
+#endif
 #include "Team.h"
 #include "frontend/tools_panel/ToolsPanelGrid.h"
 #include "frontend/tools_panel/ToolsPanelHeader.h"
@@ -223,7 +226,10 @@ class ToolsPanel : public QWidget {
 
             QMap<QString, ToolType> streams;
             streams.insert("Select stream", ToolType::NONE);
-            streams.insert("Game Controller", ToolType::GAME_CONTROLLER);
+#if CIRCUS_WITH_GAMECONTROLLER
+            if (GameControllerBridge::instance().isActive())
+                streams.insert("Game Controller", ToolType::GAME_CONTROLLER);
+#endif
             for (std::shared_ptr<Team> team : TeamManager::instance().getTeams()) {
                 std::string team_name = team->name;
                 for (std::shared_ptr<Robot> robot : team->robots) {

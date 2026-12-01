@@ -4,11 +4,13 @@
 #include <cmath>
 #include <sstream>
 
-#include "GameControllerActions.h"
 #include "SceneParser.h"
 #include "Team.h"
+#if CIRCUS_WITH_GAMECONTROLLER
+#include "GameControllerActions.h"
 
 using namespace RoboCup;
+#endif
 
 namespace spqr {
 
@@ -20,6 +22,7 @@ std::string toLower(const std::string& str) {
     return result;
 }
 
+#if CIRCUS_WITH_GAMECONTROLLER
 // Finds the side of the official GameController that a team name refers to. Only the first team
 // (ours) is shown, the second one is invisible to the referee.
 bool sideOf(const std::string& teamName, Side& side) {
@@ -57,12 +60,15 @@ bool penaltyCallOf(const std::string& name, PenaltyCall& call) {
     call = found->second;
     return true;
 }
+#endif
 
 }  // namespace
 
-void CommandConsole::configure(const SimulationConfig& config) {
-    fieldWidth_ = config.field.width;
-    fieldHeight_ = config.field.height;
+void CommandConsole::configure(const SceneSpec& scene, bool game) {
+    soccer_ = scene.isSoccer();
+    game_ = game;
+    fieldWidth_ = scene.simulationConfig.field.width;
+    fieldHeight_ = scene.simulationConfig.field.height;
 }
 
 void CommandConsole::bindMujoco(MujocoContext* mujContext) {
@@ -70,7 +76,20 @@ void CommandConsole::bindMujoco(MujocoContext* mujContext) {
 }
 
 std::map<std::string, std::string> CommandConsole::availableCommands() const {
-    return {
+    std::map<std::string, std::string> commands = {
+        {"mvr", soccer_ ? "Move robot command: mvr <team> <robot_id> <x> <y> <theta> [m, m, deg]"
+                        : "Move robot command: mvr <team> <robot_id> <x> <y> <theta> [m, m, deg] (no collision check: keep clear of objects)"},
+    };
+    if (soccer_) {
+        commands.insert({
+            {"mvb", "Move ball command: mvb <x> <y> [m, m]"},
+            {"shootb", "Shoot ball command: shootb <x> <y> <speed> <direction> [m, m, m/s, deg]"},
+        });
+    }
+    if (!game_)
+        return commands;
+
+    commands.insert({
         {"ready", "Start the kick-off: ready"},
         {"set", "Wait for the set play: set"},
         {"playing", "Free the set play: playing"},
@@ -80,14 +99,12 @@ std::map<std::string, std::string> CommandConsole::availableCommands() const {
         {"goalkick", "Goal kick for a team: goalkick <team>"},
         {"penaltykick", "Penalty kick for a team: penaltykick <team>"},
         {"pushingfreekick", "Direct free kick for a team: pushingfreekick <team>"},
-        {"mvr", "Move robot command: mvr <team> <robot_id> <x> <y> <theta> [m, m, deg]"},
-        {"mvb", "Move ball command: mvb <x> <y> [m, m]"},
-        {"shootb", "Shoot ball command: shootb <x> <y> <speed> <direction> [m, m, m/s, deg]"},
         {"penalize", "Penalize robot command: penalize <team> <robot_id> <penalty_type>. Penalty types: leaving_the_field, pushing, "
                      "illegal_position, incapable_robot, motion_in_set, motion_in_stop, ball_holding, local_game_stuck, pick_up, "
                      "arms_hands, yellow, red"},
         {"unpenalize", "Unpenalize robot command: unpenalize <team> <robot_id>"},
-    };
+    });
+    return commands;
 }
 
 bool CommandConsole::isCommandValid(const std::string& command) const {
@@ -137,6 +154,7 @@ std::string CommandConsole::handleCommand(std::string command) {
 }
 
 std::string CommandConsole::handleReferee(const std::string& command) {
+#if CIRCUS_WITH_GAMECONTROLLER
     std::istringstream iss(command);
     std::string cmd, team, arg;
     iss >> cmd;
@@ -187,6 +205,7 @@ std::string CommandConsole::handleReferee(const std::string& command) {
         }
         return gcaction::penalize(side, robotId, index).apply() ? "" : "Action not legal: penalize";
     }
+#endif
 
     return "Unknown command: " + command;
 }
@@ -196,7 +215,7 @@ bool CommandConsole::checkFieldBounds(double x, double y) const {
 }
 
 std::string CommandConsole::handleMoveRobot(const std::string& team, int robotId, double x, double y, double theta) {
-    if (!checkFieldBounds(x, y)) {
+    if (soccer_ && !checkFieldBounds(x, y)) {
         return "Invalid position (" + std::to_string(x) + ", " + std::to_string(y) + "). Must be within field bounds.";
     }
 

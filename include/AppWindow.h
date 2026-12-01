@@ -19,10 +19,11 @@
 #include "SimulationThread.h"
 #include "SimulationViewport.h"
 #include "frontend/game_controller_panel_column/GameControllerPanelColumnContainer.h"
-#include "frontend/game_controller_panel_header/GameControllerPanelHeaderContainer.h"
 #include "frontend/tools_panel/ToolsPanel.h"
 
 namespace spqr {
+
+class GameControllerPanelHeaderContainer;  // only built with the GameController
 
 class AppWindow : public QMainWindow {
         Q_OBJECT
@@ -38,6 +39,7 @@ class AppWindow : public QMainWindow {
 
     private:
         void loadScene(const QString& yaml_file);
+        void setupGameControllerHeader(bool enabled);
         void attachToolsPanel();
         void placeToolsPanel();
         bool eventFilter(QObject* watched, QEvent* event) override;

@@ -22,13 +22,15 @@
 #include "CircusNetwork.h"
 #include "CommandConsole.h"
 #include "Constants.h"
-#include "GameControllerBridge.h"
 #include "MujocoContext.h"
 #include "RobotManager.h"
 #include "SceneParser.h"
 #include "Team.h"
 #include "frontend/game_controller_panel_column/GameControllerPanelColumnContainer.h"
+#if CIRCUS_WITH_GAMECONTROLLER
+#include "GameControllerBridge.h"
 #include "frontend/game_controller_panel_header/GameControllerPanelHeaderContainer.h"
+#endif
 
 namespace spqr {
 
@@ -189,19 +191,25 @@ void AppWindow::loadScene(const QString& yaml_file) {
         viewport = std::make_unique<SimulationViewport>(*mujContext);
         viewport->setCamerasEnabled(publishImages_);
 
-        // Configure and bind the official GameController and the sidebar console
-        GameControllerBridge::instance().configure(parser.getSceneInfo().simulationConfig);
-        GameControllerBridge::instance().bindMujoco(mujContext.get());
-        CommandConsole::instance().configure(parser.getSceneInfo().simulationConfig);
-        CommandConsole::instance().bindMujoco(mujContext.get());
-
-        // Recreate GameControllerPanelHeaderContainer
-        if (gameControllerPanelHeaderContainer) {
-            mainLayout->removeWidget(gameControllerPanelHeaderContainer);
-            gameControllerPanelHeaderContainer->deleteLater();
+        // The official GameController (referee and header panel) only runs in soccer scenes; the
+        // sidebar console is always there, with the commands that make sense for the scene.
+        const SceneSpec& sceneInfo = parser.getSceneInfo();
+#if CIRCUS_WITH_GAMECONTROLLER
+        const bool game = sceneInfo.isSoccer();
+        if (game) {
+            GameControllerBridge::instance().configure(sceneInfo.simulationConfig);
+            GameControllerBridge::instance().bindMujoco(mujContext.get());
+        } else {
+            GameControllerBridge::instance().unbind();
         }
-        gameControllerPanelHeaderContainer = new GameControllerPanelHeaderContainer(this);
-        mainLayout->insertWidget(0, gameControllerPanelHeaderContainer);
+#else
+        if (sceneInfo.isSoccer())
+            throw std::runtime_error("This is a soccer scene, but circus was built without the GameController (CIRCUS_WITH_GAMECONTROLLER=OFF).");
+        const bool game = false;
+#endif
+        CommandConsole::instance().configure(sceneInfo, game);
+        CommandConsole::instance().bindMujoco(mujContext.get());
+        setupGameControllerHeader(game);
 
         // Recreate GameControllerPanelColumnContainer with the updated console
         if (gameControllerPanelColumnContainer) {
@@ -305,6 +313,23 @@ void AppWindow::loadScene(const QString& yaml_file) {
     } catch (...) {
         QMessageBox::critical(this, "Error", "Unknown error loading scene");
     }
+}
+
+// Removes the GameController header of the previous scene, then creates it again if the new scene has a game.
+void AppWindow::setupGameControllerHeader(bool enabled) {
+#if CIRCUS_WITH_GAMECONTROLLER
+    if (gameControllerPanelHeaderContainer) {
+        mainLayout->removeWidget(gameControllerPanelHeaderContainer);
+        gameControllerPanelHeaderContainer->deleteLater();
+        gameControllerPanelHeaderContainer = nullptr;
+    }
+    if (enabled) {
+        gameControllerPanelHeaderContainer = new GameControllerPanelHeaderContainer(this);
+        mainLayout->insertWidget(0, gameControllerPanelHeaderContainer);
+    }
+#else
+    (void)enabled;
+#endif
 }
 
 void AppWindow::playSimulation() {

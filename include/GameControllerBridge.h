@@ -53,6 +53,13 @@ class GameControllerBridge {
         // Creates the GameController for the teams currently registered in TeamManager.
         void bindMujoco(MujocoContext* mujContext);
 
+        // Destroys the GameController and detaches it from the simulation, for scenes without a game:
+        // update() then does nothing and no control message is sent.
+        void unbind();
+
+        // Whether a GameController runs, i.e. the bridge is bound to a soccer scene.
+        bool isActive();
+
         // Advances the GameController and the automatic referee by one simulation step.
         void update();
 

@@ -132,6 +132,18 @@ void GameControllerBridge::bindMujoco(MujocoContext* mujContext) {
     startSender();
 }
 
+void GameControllerBridge::unbind() {
+    stopSender();
+    std::lock_guard<std::mutex> lock(mutex_);
+    destroy();
+    mujContext_ = nullptr;
+}
+
+bool GameControllerBridge::isActive() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return gameController_ != nullptr;
+}
+
 void GameControllerBridge::createGameController() {
     if (!config_ || !mujContext_) {
         return;

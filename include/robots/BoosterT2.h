@@ -69,7 +69,10 @@ struct BoosterT2StateMeta {
 // kBoosterT2SchemaId above -- state and camera frames now publish on their own
 // segments (state every physics substep, images once per control step; see
 // SimulationThread::run()), so each needs its own schema/meta pair.
-constexpr uint32_t kBoosterT2ImageSchemaId = 0xB0057E74;
+// v2 (0xB0057E75): after the rgb and depth frames, the int64 capture time of the frames [ns, system
+// clock], so the bridge stamps the images with when they were taken, as a real camera does, and not with
+// when it publishes them (rendering runs on the GUI thread at its own pace: they can be ~0.1-0.5 s apart).
+constexpr uint32_t kBoosterT2ImageSchemaId = 0xB0057E75;
 
 // Describes the camera frames that ride in the image segment, in the order
 // sendMessageSHM() writes them. Per-robot by design: another robot type
@@ -184,7 +187,7 @@ class BoosterT2 : public Robot {
                 const uint32_t height = static_cast<uint32_t>(rgbCamera->getHeight());
                 const size_t rgbBytes = static_cast<size_t>(width) * height * 3;
                 const size_t depthBytes = static_cast<size_t>(width) * height * 2;
-                imageBuffer_.resize(rgbBytes + depthBytes);
+                imageBuffer_.resize(rgbBytes + depthBytes + sizeof(int64_t));  // + capture time
 
                 // Configuration of shm channels
                 image_writer_.configure(image_shm_path, imageBuffer_.size(),
@@ -260,6 +263,8 @@ class BoosterT2 : public Robot {
             const auto& depthFrame = depthCamera->getDepth16UC1();
             std::memcpy(imageBuffer_.data(), rgbFrame.data(), rgbFrame.size());
             std::memcpy(imageBuffer_.data() + rgbFrame.size(), depthFrame.data(), depthFrame.size());
+            const int64_t captureNs = depthCamera->getCaptureNs();
+            std::memcpy(imageBuffer_.data() + rgbFrame.size() + depthFrame.size(), &captureNs, sizeof(captureNs));
             image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
         }
 

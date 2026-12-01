@@ -6,6 +6,8 @@
 #include <QImage>
 #include <QOpenGLFunctions>
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <limits>
 #include <msgpack.hpp>
 #include <string>
@@ -72,6 +74,9 @@ class CameraDepth : public Sensor {
 
             // Update scene with this camera's viewpoint
             mjv_updateScene(mujContext->model, mujContext->data, &tempOpt, nullptr, &cam, mjCAT_ALL, &tempScene);
+            // The frame shows the state read just now: its capture time, on the system clock (the clock the
+            // robot's sensor stamps use). A real camera stamps its frames with the capture time too.
+            captureNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 
             // Render the scene
             mjr_render(viewport, &tempScene, &mujContext->ctx);
@@ -154,6 +159,11 @@ class CameraDepth : public Sensor {
             return h;
         }
 
+        // System-clock time [ns] of the state the last rendered frame shows
+        int64_t getCaptureNs() const {
+            return captureNs_;
+        }
+
         double getFovyDeg() const {
             return fovy_deg;
         }
@@ -171,6 +181,7 @@ class CameraDepth : public Sensor {
         mutable std::mutex depthMutex_;
         std::vector<float> depthNormalized;
         std::vector<uint16_t> depth;
+        int64_t captureNs_ = 0;
         mjvCamera cam{};
         std::string cameraName_;
 };

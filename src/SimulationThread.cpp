@@ -2,8 +2,10 @@
 
 #include <stdexcept>
 
-#include "GameControllerBridge.h"
 #include "RobotManager.h"
+#if CIRCUS_WITH_GAMECONTROLLER
+#include "GameControllerBridge.h"
+#endif
 
 namespace spqr {
 
@@ -87,7 +89,9 @@ void SimulationThread::run() {
                 RobotManager::instance().applyCommands();
                 mj_step2(model_, data_);
                 RobotManager::instance().update();
-                GameControllerBridge::instance().update();
+#if CIRCUS_WITH_GAMECONTROLLER
+                GameControllerBridge::instance().update();  // no-op when the scene has no game
+#endif
 
                 std::memset(data_->xfrc_applied, 0, model_->nbody * 6 * sizeof(mjtNum));
 

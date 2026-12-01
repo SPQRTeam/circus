@@ -27,7 +27,9 @@
 #include "sensors/Joint.h"
 #include "sensors/Pose.h"
 #include "sensors/Sensor.h"
+#if CIRCUS_WITH_GAMECONTROLLER
 #include "tools/GameControllerTool.h"
+#endif
 #include "tools/Image.h"
 #include "tools/Plot.h"
 #include "tools/Terminal.h"
@@ -327,9 +329,11 @@ class GridCell : public QWidget {
                     break;
                 }
 
+#if CIRCUS_WITH_GAMECONTROLLER
                 case ToolType::GAME_CONTROLLER:
                     newTool = new GameControllerTool(this);
                     break;
+#endif
 
                 case ToolType::NONE:
                     newTool = new Tool(ToolType::NONE, this);

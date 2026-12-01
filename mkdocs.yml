@@ -11,6 +11,7 @@ nav:
       - Introduction: circus/introduction.md
       - Installation: circus/installation.md
       - Circus Architecture Overview: circus/architecture.md
+      - Environments and Object Models: circus/environments.md
 
 theme:
   name: material
