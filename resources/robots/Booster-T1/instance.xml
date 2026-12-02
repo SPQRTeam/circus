@@ -157,7 +157,6 @@
                                         <inertial pos="-0.000249 0 -0.00914" quat="0 0.651138 0 0.75896" mass="0.685" diaginertia="0.00269361 0.002385 0.00171539"/>
                                         <joint name="Left_Ankle_Roll" pos="0 0 0" axis="1 0 0" range="-0.44 0.44" actuatorfrcrange="-17.2 17.2" armature="0.02037312"/>
                                         <geom class="visual" material="black" mesh="Booster-T1_left_foot_link"/>
-                                        <!-- Sole at z=-0.030, like the foot mesh (lowest vertex -0.031) and Booster's own T1 MuJoCo models -->
                                         <geom name="left_foot" class="collision" type="box" size="0.1115 0.05 0.015" pos="0.01 0 -0.015"/>
                                     </body>
                                 </body>
@@ -205,7 +204,6 @@
                                         <inertial pos="-0.000248 0 -0.00914" quat="0 0.651138 0 0.75896" mass="0.685" diaginertia="0.00269361 0.002385 0.00171539"/>
                                         <joint name="Right_Ankle_Roll" pos="0 0 0" axis="1 0 0" range="-0.44 0.44" actuatorfrcrange="-17.2 17.2" armature="0.02037312"/>
                                         <geom class="visual" material="black" mesh="Booster-T1_right_foot_link"/>
-                                        <!-- Sole at z=-0.030, like the foot mesh (lowest vertex -0.031) and Booster's own T1 MuJoCo models -->
                                         <geom name="right_foot" class="collision" type="box" size="0.1115 0.05 0.015" pos="0.01 0 -0.015"/>
                                     </body>
                                 </body>
