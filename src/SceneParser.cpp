@@ -57,7 +57,10 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
     if (!simConfigRoot["deploy"] || !simConfigRoot["deploy"]["field"])
         throw runtime_error(simConfigPath.string() + ": missing deploy.field");
     scene.simulationConfig.game.field = simConfigRoot["deploy"]["field"].as<string>();
-    const filesystem::path fieldPath = filesystem::path(configDir) / "fields" / (scene.simulationConfig.game.field + ".yaml");
+    // fieldsDir: where the field files are, relative to simulation.yaml
+    if (!simConfigRoot["fieldsDir"])
+        throw runtime_error(simConfigPath.string() + ": missing fieldsDir");
+    const filesystem::path fieldPath = filesystem::path(configDir) / simConfigRoot["fieldsDir"].as<string>() / (scene.simulationConfig.game.field + ".yaml");
     if (!filesystem::exists(fieldPath))
         throw runtime_error("Field config file does not exist: " + fieldPath.string());
 

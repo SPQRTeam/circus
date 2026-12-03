@@ -1,5 +1,7 @@
 # Simulation settings (see README). deploy: is shared with the robot framework, which lays it over its own
 # deploy config inside the robot containers; circus reads deploy.field from it.
+fieldsDir: fields                                 # where the field files are, relative to this file
+
 deploy:
   field: fieldAdultSize                           # fields/fieldAdultSize.yaml
 

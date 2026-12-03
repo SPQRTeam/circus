@@ -66,7 +66,7 @@ struct GameConfig {
 };
 
 struct SimulationConfig {
-        std::string configDir;  // the --config directory (see README): simulation.yaml, framework.yaml, scenes/, fields/, formations/
+        std::string configDir;  // the --config directory (see README): simulation.yaml, framework.yaml, scenes/
         SimulationSettings simulation;
         FieldConfig field;
         GameConfig game;

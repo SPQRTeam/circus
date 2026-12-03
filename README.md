@@ -35,22 +35,24 @@ pixi run circus [--config <dir>] [--scene <name|path>] [--paths <file>] [--conne
 
 ## Configuration directory
 
-Everything circus reads about a game comes from one directory, passed with `--config`. Circus reads no
-other path and no environment variable to find it. A robot framework keeps this directory in its own
-tree, so that the field circus builds is the very file its robots read. [resources/config](resources/config) is a complete example.
+Everything circus reads about a game comes from one directory, passed with `--config`, or from the paths
+its `simulation.yaml` names. Circus reads no environment variable and guesses no path to find them. A robot
+framework keeps this directory in its own tree and points `fieldsDir` at its own field files, so that the
+field circus builds is the very file its robots read. [resources/config](resources/config) is a complete example.
 
 ```
 <config>/
   simulation.yaml               # required
   framework.yaml                # required to start the robot containers
   scenes/<scene>.yaml           # the scenes --scene names
-  fields/<field>.yaml           # required: the field named by simulation.yaml
+  fields/<field>.yaml           # in the example; anywhere fieldsDir points
 ```
 
 **simulation.yaml**
 ```yaml
+fieldsDir: fields       # the directory of the field files, relative to simulation.yaml
 deploy:                 # shared with the robot framework, which lays it over its own deploy config
-  field: fieldAdultSize # fields/fieldAdultSize.yaml: the field circus builds and the robots play on
+  field: fieldAdultSize # <fieldsDir>/fieldAdultSize.yaml: the field circus builds and the robots play on
 simulation:
   max_simulation_time: -1   # [s], -1 = no limit
 game:                   # GameController timings: game_duration, initial/ready/set_phase_duration,
@@ -80,7 +82,7 @@ teams:
         orientation: [0.0, 0.0, 0.0]
 ```
 
-**fields/\<field\>.yaml**: field dimensions [m]: `width`, `height`, `centerRadius`, `goalAreaWidth`,
+**\<fieldsDir\>/\<field\>.yaml**: field dimensions [m]: `width`, `height`, `centerRadius`, `goalAreaWidth`,
 `goalAreaHeight`, `penaltyAreaWidth`, `penaltyAreaHeight`, `penaltyMarkDistance`, `goalWidth`,
 `goalHeight`, `goalDepth`, `lineWidth`, `ballRadius`.
 
