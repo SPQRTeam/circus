@@ -62,7 +62,10 @@ class Camera : public Sensor {
         void render() {
             mjvOption opt = mujContext->opt;
             opt.geomgroup[4] = 0;  // robot number labels are for the 3D view only
-            mjv_updateScene(mujContext->model, mujContext->data, &opt, nullptr, &cam, mjCAT_ALL, &scene);
+            {
+                std::lock_guard<std::mutex> lock(mujContext->mutex);
+                mjv_updateScene(mujContext->model, mujContext->data, &opt, nullptr, &cam, mjCAT_ALL, &scene);
+            }
 
             const mjrRect viewport = {0, 0, w, h};
             mjr_setBuffer(mjFB_OFFSCREEN, &mujContext->ctx);

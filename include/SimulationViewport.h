@@ -40,12 +40,19 @@ class SimulationViewport : public QOpenGLWindow {
         /// Renders every robot camera offscreen, if the simulation asked for new frames. Needs the GL context current.
         void renderCameras();
 
+        /// Ends the drag of a body, if any: the next mouse move acts on the view again.
+        void releasePerturbation();
+
+        /// Moves the dragged body to the pose of the perturbation and stops its root. Needs dataMutex.
+        void applyPerturbation();
+
         bool camerasEnabled_ = true;
         QPointF lastMousePosition;
         mjtMouse mouseAction = mjMOUSE_NONE;
 
         mjModel* model;
         mjData* data;
+        std::mutex& dataMutex;  // MujocoContext::mutex
         mjvCamera* cam;
         mjvOption* opt;
         mjvScene* scene;

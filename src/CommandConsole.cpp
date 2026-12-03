@@ -49,6 +49,10 @@ std::string CommandConsole::handleCommand(std::string command) {
     if (!isCommandValid(command)) {
         return "Unknown command: " + command;
     }
+    if (!mujContext_) {
+        return "No scene loaded";
+    }
+    std::lock_guard<std::mutex> lock(mujContext_->mutex);  // every command moves a body
 
     if (command.rfind("mvr", 0) == 0) {
         std::istringstream iss(command);

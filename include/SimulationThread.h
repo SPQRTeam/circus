@@ -4,12 +4,14 @@
 
 #include <QThread>
 
+#include "MujocoContext.h"
+
 namespace spqr {
 
 class SimulationThread : public QThread {
         Q_OBJECT
     public:
-        SimulationThread(const mjModel* model, mjData* data);
+        SimulationThread(MujocoContext& mujContext);
 
         void run() override;
         void stop();
@@ -27,6 +29,7 @@ class SimulationThread : public QThread {
     private:
         const mjModel* model_;
         mjData* data_;
+        std::mutex& dataMutex_;  // MujocoContext::mutex
         std::atomic<bool> running_;
         std::atomic<bool> paused_;
         int maxSimulationTime_ = -1;  // -1 means no limit

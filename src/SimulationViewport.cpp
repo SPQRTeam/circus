@@ -13,7 +13,7 @@
 namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)
-    : model(mujContext.model), data(mujContext.data), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
+    : model(mujContext.model), data(mujContext.data), dataMutex(mujContext.mutex), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
     timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &SimulationViewport::tick);
     timer->start(16);
@@ -52,7 +52,11 @@ void SimulationViewport::paintGL() {
     // Render main viewport
     mjrRect viewport = {0, 0, width, height};
     mjr_setBuffer(mjFB_WINDOW, context);
-    mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
+    {
+        // The scene copies what it draws from data: the render itself runs without the lock
+        std::lock_guard<std::mutex> lock(dataMutex);
+        mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
+    }
     mjr_render(viewport, scene, context);
 
     if (camerasEnabled_)
@@ -83,15 +87,17 @@ void SimulationViewport::wheelEvent(QWheelEvent* event) {
 
 void SimulationViewport::mousePressEvent(QMouseEvent* event) {
     lastMousePosition = event->position();
-    selectedRobot = -1;
+    releasePerturbation();
 
     if (event->button() == Qt::LeftButton) {
         float relx = event->position().x() / logicalWidth;
         float rely = 1.0 - event->position().y() / logicalHeight;  // Flip Y for MuJoCo
-        int selectedBody = selectBody(relx, rely);
-        selectedRobot = findBodyRoot(selectedBody);
+        std::lock_guard<std::mutex> lock(dataMutex);
+        // Nothing (-1) or the world (0, i.e. the field) selects no object: the mouse moves the view
+        const int selectedBody = selectBody(relx, rely);
+        selectedRobot = selectedBody > 0 ? findBodyRoot(selectedBody) : -1;
 
-        if (selectedBody >= 0) {
+        if (selectedRobot > 0) {
             pert.select = selectedRobot;
             mjv_initPerturb(model, data, scene, &pert);
 
@@ -115,7 +121,7 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
                     dragOffset[1] = 0.0;
                 }
             }
-        } else {  // i.e. selected_body < 0
+        } else {
             if (event->modifiers() & Qt::ShiftModifier) {
                 mouseAction = mjMOUSE_ROTATE_V;
             } else {
@@ -129,8 +135,22 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
 
 void SimulationViewport::mouseReleaseEvent(QMouseEvent* event) {
     Q_UNUSED(event);
+    releasePerturbation();
+}
+
+void SimulationViewport::releasePerturbation() {
     mouseAction = mjMOUSE_NONE;
     selectedRobot = -1;
+    pert.select = 0;
+    pert.active = 0;
+}
+
+void SimulationViewport::applyPerturbation() {
+    mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
+    // The pose is set directly: stop the root as well, or it flies off with the velocity it had
+    const int joint = model->body_jntadr[pert.select];
+    if (joint >= 0 && model->jnt_type[joint] == mjJNT_FREE)
+        mju_zero(data->qvel + model->jnt_dofadr[joint], 6);
 }
 
 void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
@@ -140,6 +160,7 @@ void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
     const QPointF delta = event->position() - lastMousePosition;
 
     if (pert.select > 0 && pert.active) {
+        std::lock_guard<std::mutex> lock(dataMutex);
         mjtNum reldx = (mjtNum)(delta.x() / (float)logicalHeight);
         mjtNum reldy = (mjtNum)(delta.y() / (float)logicalHeight);
 
@@ -153,7 +174,7 @@ void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
             mjtNum totalRotation = amp * sgn;
             mju_axisAngle2Quat(qz, axis, totalRotation);
             mju_mulQuat(pert.refquat, qz, pert.refquat);
-            mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
+            applyPerturbation();
         } else if (mouseAction == mjMOUSE_MOVE_H) {
             // Compute world position under cursor on the drag plane
             float relx = event->position().x() / logicalWidth;
@@ -165,11 +186,11 @@ void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
                 pert.refpos[1] = worldPos[1] + dragOffset[1];
                 // Keep Z at the drag plane height
                 pert.refpos[2] = dragPlaneZ;
-                mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
+                applyPerturbation();
             }
         } else if (mouseAction == mjMOUSE_MOVE_V || mouseAction == mjMOUSE_ROTATE_H) {
             mjv_movePerturb(model, data, mouseAction, reldx, reldy, scene, &pert);
-            mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
+            applyPerturbation();
         }
     } else {
         mjv_moveCamera(model, mouseAction, 0.003 * delta.x(), 0.003 * delta.y(), scene, cam);

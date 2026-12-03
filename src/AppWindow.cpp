@@ -242,7 +242,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         delete side->itemAt(0)->widget();
         side->insertWidget(0, new GameControllerTool(sidePanel), 1);
 
-        sim = std::make_unique<SimulationThread>(mujContext->model, mujContext->data);
+        sim = std::make_unique<SimulationThread>(*mujContext);
         sim->setMaxSimulationTime(parser.getSceneInfo().simulationConfig.simulation.max_simulation_time);
         sim->setPublishImages(publishImages_);
         connect(sim.get(), &SimulationThread::maxSimulationTimeReached, this, &AppWindow::close);
