@@ -23,9 +23,10 @@
 #include "GameControllerActions.h"
 #include "GameControllerBridge.h"
 
-// Operator interface of the official GameController, ported from the React frontend in
-// external/GameController/frontend/src/components/main. The layout, labels, colors and the
-// rules for showing and enabling the controls follow that implementation.
+// Operator interface of the official GameController, in the side panel of the window. The controls
+// and the rules for showing and enabling them follow the React frontend
+// (external/GameController/frontend/src/components/main); the layout is compact, for the panel:
+// clock and game state on top, one column per team, penalty calls and undo at the bottom.
 
 namespace spqr {
 
@@ -37,23 +38,18 @@ inline QString colorName(uint8_t colour) {
     return colour < 10 ? names[colour] : "gray";
 }
 
-// Tailwind colors of the team names (textClasses in TeamPanel.jsx).
-inline QString textColor(const QString& color) {
+// Jersey colors, readable on the dark panel: team names and the stripe of the player buttons.
+inline QString jerseyColor(const QString& color) {
     static const QMap<QString, QString> colors = {
-        {"red", "#dc2626"},   {"blue", "#2563eb"},   {"yellow", "#facc15"}, {"black", "#000000"}, {"white", "#000000"},
-        {"green", "#16a34a"}, {"orange", "#fb923c"}, {"purple", "#9333ea"}, {"brown", "#92400e"}, {"gray", "#4b5563"},
+        {"red", "#ef4444"},   {"blue", "#3b82f6"},   {"yellow", "#facc15"}, {"black", "#9ca3af"}, {"white", "#f3f4f6"},
+        {"green", "#22c55e"}, {"orange", "#fb923c"}, {"purple", "#a855f7"}, {"brown", "#b45309"}, {"gray", "#6b7280"},
     };
-    return colors.value(color, "#000000");
+    return colors.value(color, "#9ca3af");
 }
 
-// Tailwind colors of the player buttons (bgClasses in PlayerButton.jsx).
-inline QString backgroundColor(const QString& color) {
-    static const QMap<QString, QString> colors = {
-        {"red", "#fee2e2"},   {"blue", "#dbeafe"},   {"yellow", "#fef9c3"}, {"black", "#ffffff"}, {"white", "#ffffff"},
-        {"green", "#dcfce7"}, {"orange", "#ffedd5"}, {"purple", "#f3e8ff"}, {"brown", "#fef3c7"}, {"gray", "#e5e7eb"},
-    };
-    return colors.value(color, "#ffffff");
-}
+constexpr const char* kText = "#e6e6e6";
+constexpr const char* kTextDim = "#8a8d93";
+constexpr const char* kTextDisabled = "#5f6267";
 
 inline QString capitalized(const QString& text) {
     return text.isEmpty() ? text : text.left(1).toUpper() + text.mid(1);
@@ -104,10 +100,9 @@ inline QString penaltyDescription(uint8_t penalty) {
     }
 }
 
-// The sizes below are those of the React frontend (Tailwind px). In the simulator the panel shares
-// the window with the 3D view, so it is drawn more compact by scaling fonts and dimensions.
-constexpr double kFontScale = 0.8;
-constexpr double kSizeScale = 0.6;
+// The sizes below are those of the React frontend (Tailwind px), scaled down for the side panel.
+constexpr double kFontScale = 0.75;
+constexpr double kSizeScale = 0.5;
 
 inline int font(int px) {
     return static_cast<int>(px * kFontScale + 0.5);
@@ -126,7 +121,7 @@ inline QString labelStyle(const QString& color, int fontPx, int weight = 400) {
 
 inline QLabel* makeLabel(const QString& text, int fontPx, QWidget* parent, int weight = 400) {
     QLabel* label = new QLabel(text, parent);
-    label->setStyleSheet(labelStyle("#000000", fontPx, weight));
+    label->setStyleSheet(labelStyle(kText, fontPx, weight));
     return label;
 }
 
@@ -171,15 +166,16 @@ struct GcSelection {
 // ActionButton / PenaltyButton of the frontend.
 class GcButton : public QPushButton {
     public:
-        explicit GcButton(const QString& text, QWidget* parent = nullptr, int fontPx = 16) : QPushButton(parent), fontPx_(fontPx) {
+        explicit GcButton(const QString& text, QWidget* parent = nullptr, int fontPx = 15) : QPushButton(parent), fontPx_(fontPx) {
             label_ = new QLabel(text, this);
             label_->setAlignment(Qt::AlignCenter);
             label_->setWordWrap(true);
             label_->setAttribute(Qt::WA_TransparentForMouseEvents);
             QVBoxLayout* layout = new QVBoxLayout(this);
-            layout->setContentsMargins(gcui::dp(8), gcui::dp(8), gcui::dp(8), gcui::dp(8));
+            layout->setContentsMargins(gcui::dp(6), gcui::dp(4), gcui::dp(6), gcui::dp(4));
             layout->addWidget(label_);
-            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            setFixedHeight(gcui::dp(64));
             setFocusPolicy(Qt::NoFocus);
             restyle();
         }
@@ -190,7 +186,7 @@ class GcButton : public QPushButton {
             }
         }
 
-        // Disabled buttons are grayed out, active ones are highlighted.
+        // Illegal buttons are dimmed, active ones (the running set play, a selected call) highlighted.
         void setState(bool legal, bool active = false) {
             if (legal == legal_ && active == active_) {
                 return;
@@ -211,9 +207,11 @@ class GcButton : public QPushButton {
 
     private:
         void restyle() {
-            QString background = active_ ? "#d1d5db" : (legal_ ? "#ffffff" : "#f3f4f6");
-            QString foreground = (active_ || legal_) ? "#000000" : "#6b7280";
-            setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid #4b5563; border-radius: 6px; }").arg(background));
+            const QString background = active_ ? "#2f5fb3" : (legal_ ? "#3a3d42" : "#26282b");
+            const QString border = active_ ? "#4d8df7" : (legal_ ? "#4a4d52" : "#303236");
+            const QString foreground = active_ ? "#ffffff" : (legal_ ? gcui::kText : gcui::kTextDisabled);
+            setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; } QPushButton:hover:enabled { border-color: #6b6e73; }")
+                              .arg(background, border));
             label_->setStyleSheet(gcui::labelStyle(foreground, fontPx_));
         }
 
@@ -223,59 +221,52 @@ class GcButton : public QPushButton {
         bool active_ = false;
 };
 
-// PlayerButton of the frontend: jersey color, penalty (or its timer), connection status and number.
+// PlayerButton of the frontend, on one line: number, jersey color or penalty (or its timer), and
+// connection status, with a stripe of the jersey color.
 class GcPlayerButton : public QPushButton {
     public:
         explicit GcPlayerButton(QWidget* parent = nullptr) : QPushButton(parent) {
-            layout_ = new QHBoxLayout(this);
-            layout_->setContentsMargins(gcui::dp(16), gcui::dp(4), gcui::dp(16), gcui::dp(4));
-            layout_->setSpacing(gcui::dp(16));
-
-            QVBoxLayout* text = new QVBoxLayout();
-            text->setSpacing(0);
-            colorLabel_ = createLabel(16);
-            penaltyLabel_ = createLabel(16);
-            text->addWidget(colorLabel_);
-            text->addWidget(penaltyLabel_);
-            layout_->addLayout(text, 1);
-
-            statusLabel_ = createLabel(24);
-            numberLabel_ = createLabel(30);
-            layout_->addWidget(statusLabel_);
-            layout_->addWidget(numberLabel_);
-
-            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-            setMinimumHeight(gcui::dp(56));
+            QHBoxLayout* layout = new QHBoxLayout(this);
+            layout->setContentsMargins(gcui::dp(16), 0, gcui::dp(12), 0);
+            layout->setSpacing(gcui::dp(12));
+            numberLabel_ = createLabel(20);
+            numberLabel_->setFixedWidth(gcui::dp(40));
+            textLabel_ = createLabel(14);
+            textLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            statusLabel_ = createLabel(16);
+            layout->addWidget(numberLabel_);
+            layout->addWidget(textLabel_, 1);
+            layout->addWidget(statusLabel_);
+            setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            setFixedHeight(gcui::dp(60));
             setFocusPolicy(Qt::NoFocus);
         }
 
         // number == 0 shows only the jersey color (selection of the jersey in the shoot-out).
         // connection: 2 = good, 1 = bad, 0 = offline (ConnectionStatusIndicatorIcon).
-        void setContent(const QString& color, uint8_t number, const QString& penalty, bool legal, bool flash, int sign, int connection = 0) {
-            if (connection != connection_) {
-                connection_ = connection;
-                statusLabel_->setText(connection >= 2 ? "✓" : connection >= 1 ? "⚠" : "✕");
-                statusLabel_->setStyleSheet(gcui::labelStyle(connection >= 2 ? "#16a34a" : connection >= 1 ? "#facc15" : "#dc2626", 24, 700));
-            }
-            layout_->setDirection(sign > 0 ? QBoxLayout::LeftToRight : QBoxLayout::RightToLeft);
-            colorLabel_->setText(gcui::capitalized(color));
-            penaltyLabel_->setVisible(number != 0);
-            penaltyLabel_->setText(penalty.isEmpty() ? QString(QChar(0x00a0)) : penalty);
-            statusLabel_->setVisible(number != 0);
+        void setContent(const QString& color, uint8_t number, const QString& penalty, bool legal, bool flash, int connection = 0) {
             numberLabel_->setVisible(number != 0);
             numberLabel_->setText(QString::number(number));
+            statusLabel_->setVisible(number != 0);
+            statusLabel_->setText(connection >= 2 ? "●" : connection >= 1 ? "◐" : "○");
+            textLabel_->setText(penalty.isEmpty() ? gcui::capitalized(color) : penalty);
             setEnabled(legal);
 
-            QString background = flash ? "#facc15" : gcui::backgroundColor(color);
-            QString foreground = legal ? "#000000" : "#6b7280";
-            QString style = background + foreground;
-            if (style != style_) {
-                style_ = style;
-                setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid #4b5563; border-radius: 6px; }").arg(background));
-                colorLabel_->setStyleSheet(gcui::labelStyle(foreground, 16));
-                penaltyLabel_->setStyleSheet(gcui::labelStyle(foreground, 16));
-                numberLabel_->setStyleSheet(gcui::labelStyle(foreground, 30));
-            }
+            const QString background = flash ? "#facc15" : (penalty.isEmpty() ? "#2b2d30" : "#3a2a2a");
+            const QString foreground = flash ? "#111111" : (legal ? gcui::kText : gcui::kTextDisabled);
+            const QString status = connection >= 2 ? "#22c55e" : connection >= 1 ? "#facc15" : "#ef4444";
+            const QString style = background + foreground + status + color;
+            if (style == style_)
+                return;
+            style_ = style;
+            setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid #3a3d42; border-left: %2px solid %3; border-radius: 4px; }"
+                                  "QPushButton:hover:enabled { border-color: #6b6e73; border-left-color: %3; }")
+                              .arg(background)
+                              .arg(gcui::dp(8))
+                              .arg(gcui::jerseyColor(color)));
+            numberLabel_->setStyleSheet(gcui::labelStyle(foreground, 20, 700));
+            textLabel_->setStyleSheet(gcui::labelStyle(foreground, 14));
+            statusLabel_->setStyleSheet(gcui::labelStyle(status, 16));
         }
 
     private:
@@ -286,16 +277,13 @@ class GcPlayerButton : public QPushButton {
             return label;
         }
 
-        QHBoxLayout* layout_;
-        QLabel* colorLabel_;
-        QLabel* penaltyLabel_;
-        QLabel* statusLabel_;
         QLabel* numberLabel_;
+        QLabel* textLabel_;
+        QLabel* statusLabel_;
         QString style_;
-        int connection_ = -1;
 };
 
-// TeamPanel.jsx
+// TeamPanel.jsx: name and score, statistics, the team buttons and the players.
 class GcTeamPanel : public QWidget {
     public:
         GcTeamPanel(RoboCup::Side side, GcSelection& selection, std::function<void()> changed, QWidget* parent = nullptr)
@@ -304,31 +292,48 @@ class GcTeamPanel : public QWidget {
             column->setContentsMargins(0, 0, 0, 0);
             column->setSpacing(gcui::dp(8));
 
+            // Kicking dot, name and score
             QHBoxLayout* header = new QHBoxLayout();
             header->setSpacing(gcui::dp(8));
-            header->addStretch(1);
-            kickingDot_ = gcui::makeLabel("●", 18, this);
+            kickingDot_ = gcui::makeLabel("●", 14, this);
             gcui::retainSize(kickingDot_);
-            nameLabel_ = gcui::makeLabel("", 24, this, 600);
+            nameLabel_ = gcui::makeLabel("", 18, this, 600);
+            scoreLabel_ = gcui::makeLabel("0", 32, this, 700);
             header->addWidget(kickingDot_);
-            header->addWidget(nameLabel_);
-            header->addStretch(1);
+            header->addWidget(nameLabel_, 1);
+            header->addWidget(scoreLabel_);
             column->addLayout(header);
 
-            substitute_ = createButton("Substitute", [this]() { onSubstituteClicked(); });
-            timeout_ = createButton("Timeout", [this]() { gcaction::timeout(side_).apply(); });
-            directFreeKick_ = createSetPlayButton("Direct Free Kick", RoboCup::SetPlay::directFreeKick);
-            throwIn_ = createSetPlayButton("Throw-in", RoboCup::SetPlay::throwIn);
-            goal_ = createButton("Goal", [this]() { gcaction::goal(side_).apply(); });
-            indirectFreeKick_ = createSetPlayButton("Indirect Free Kick", RoboCup::SetPlay::indirectFreeKick);
-            goalKick_ = createSetPlayButton("Goal Kick", RoboCup::SetPlay::goalKick);
-            penaltyKick_ = createSetPlayButton("Penalty Kick", RoboCup::SetPlay::penaltyKick);
-            cornerKick_ = createSetPlayButton("Corner Kick", RoboCup::SetPlay::cornerKick);
-            createStats();
+            // Messages (or penalty shots) and penalty counter
+            QHBoxLayout* stats = new QHBoxLayout();
+            messagesTitle_ = gcui::makeLabel("Messages:", 13, this);
+            messagesValue_ = gcui::makeLabel("", 13, this, 600);
+            QLabel* penaltiesTitle = gcui::makeLabel("Penalties:", 13, this);
+            penaltiesValue_ = gcui::makeLabel("0", 13, this, 600);
+            for (QLabel* title : {messagesTitle_, penaltiesTitle})
+                title->setStyleSheet(gcui::labelStyle(gcui::kTextDim, 13));
+            stats->addWidget(messagesTitle_);
+            stats->addWidget(messagesValue_);
+            stats->addStretch(1);
+            stats->addWidget(penaltiesTitle);
+            stats->addWidget(penaltiesValue_);
+            column->addLayout(stats);
 
-            grid_ = new QGridLayout();
-            grid_->setSpacing(gcui::dp(8));
-            column->addLayout(grid_);
+            goal_ = createButton("Goal", [this]() { gcaction::goal(side_).apply(); });
+            timeout_ = createButton("Timeout", [this]() { gcaction::timeout(side_).apply(); });
+            substitute_ = createButton("Substitute", [this]() { onSubstituteClicked(); });
+            directFreeKick_ = createSetPlayButton("Direct Free Kick", RoboCup::SetPlay::directFreeKick);
+            indirectFreeKick_ = createSetPlayButton("Indirect Free Kick", RoboCup::SetPlay::indirectFreeKick);
+            penaltyKick_ = createSetPlayButton("Penalty Kick", RoboCup::SetPlay::penaltyKick);
+            throwIn_ = createSetPlayButton("Throw-in", RoboCup::SetPlay::throwIn);
+            goalKick_ = createSetPlayButton("Goal Kick", RoboCup::SetPlay::goalKick);
+            cornerKick_ = createSetPlayButton("Corner Kick", RoboCup::SetPlay::cornerKick);
+            QGridLayout* grid = new QGridLayout();
+            grid->setSpacing(gcui::dp(8));
+            const std::array<GcButton*, 9> buttons{goal_, timeout_, substitute_, directFreeKick_, indirectFreeKick_, penaltyKick_, throwIn_, goalKick_, cornerKick_};
+            for (int i = 0; i < 9; ++i)
+                grid->addWidget(buttons[i], i / 3, i % 3);
+            column->addLayout(grid);
 
             QScrollArea* scroll = new QScrollArea(this);
             scroll->setFrameShape(QFrame::NoFrame);
@@ -340,35 +345,32 @@ class GcTeamPanel : public QWidget {
             players->setStyleSheet("background: transparent;");
             QVBoxLayout* playerList = new QVBoxLayout(players);
             playerList->setContentsMargins(0, 0, 0, 0);
-            playerList->setSpacing(gcui::dp(8));
+            playerList->setSpacing(gcui::dp(6));
 
             for (bool goalkeeper : {true, false}) {
                 GcPlayerButton* button = new GcPlayerButton(players);
+                button->hide();
                 connect(button, &QPushButton::clicked, this, [this, goalkeeper]() {
                     select_ = {Select::PsoPlayer, 0, goalkeeper};
                     changed_();
                 });
-                playerList->addWidget(button, 1);
+                playerList->addWidget(button);
                 (goalkeeper ? psoGoalkeeperColor_ : psoFieldPlayerColor_) = button;
             }
             for (uint8_t number = 1; number <= RoboCup::PlayerNumber_MAX; ++number) {
                 GcPlayerButton* button = new GcPlayerButton(players);
+                button->hide();  // until the GameController runs
                 connect(button, &QPushButton::clicked, this, [this, number]() { onPlayerClicked(number); });
-                playerList->addWidget(button, 1);
+                playerList->addWidget(button);
                 players_[number - 1] = button;
             }
+            playerList->addStretch(1);
             scroll->setWidget(players);
             column->addWidget(scroll, 1);
-
-            setMinimumWidth(gcui::dp(290));
         }
 
-        void refresh(const GcGame& game, int sign) {
+        void refresh(const GcGame& game) {
             game_ = game;
-            if (sign != sign_) {
-                sign_ = sign;
-                layoutGrid();
-            }
 
             const TeamInfo& team = game.data.teams[index_];
             QString fieldPlayerColor = gcui::colorName(team.fieldPlayerColour);
@@ -377,10 +379,9 @@ class GcTeamPanel : public QWidget {
 
             kickingDot_->setVisible(game.kickingSide == index_);
             nameLabel_->setText(QString::fromStdString(GameControllerBridge::instance().teamName(side_)));
-            nameLabel_->setStyleSheet(gcui::labelStyle(gcui::textColor(fieldPlayerColor), 24, 600));
-
+            nameLabel_->setStyleSheet(gcui::labelStyle(gcui::jerseyColor(fieldPlayerColor), 18, 600));
+            kickingDot_->setStyleSheet(gcui::labelStyle(gcui::jerseyColor(fieldPlayerColor), 14));
             scoreLabel_->setText(QString::number(team.score));
-            scoreLabel_->setAlignment(sign > 0 ? Qt::AlignRight : Qt::AlignLeft);
             if (shootout) {
                 messagesTitle_->setText(game.kickingSide == index_ ? "Shot:" : "Shots:");
                 messagesValue_->setText(QString::number(team.penaltyShot));
@@ -406,8 +407,8 @@ class GcTeamPanel : public QWidget {
             psoGoalkeeperColor_->setVisible(chooseColor);
             psoFieldPlayerColor_->setVisible(chooseColor);
             if (chooseColor) {
-                psoGoalkeeperColor_->setContent(goalkeeperColor, 0, "", true, false, sign);
-                psoFieldPlayerColor_->setContent(fieldPlayerColor, 0, "", true, false, sign);
+                psoGoalkeeperColor_->setContent(goalkeeperColor, 0, "", true, false);
+                psoFieldPlayerColor_->setContent(fieldPlayerColor, 0, "", true, false);
             }
 
             std::array<std::array<int, MAX_NUM_PLAYERS>, 2> connection = GameControllerBridge::instance().connectionStatus();
@@ -435,7 +436,7 @@ class GcTeamPanel : public QWidget {
                                                  (player.penalty == PENALTY_NONE ? QString() : gcui::penaltyDescription(player.penalty));
                 bool flash = timerStarted && player.secsTillUnpenalised < 10 && player.penalty != PENALTY_SENT_OFF
                              && player.penalty != PENALTY_SUBSTITUTE && player.penalty != PENALTY_MOTION_IN_SET && gcui::flashOn();
-                button->setContent(color, number, penalty, legal, flash, sign, connection[index_][number - 1]);
+                button->setContent(color, number, penalty, legal, flash, connection[index_][number - 1]);
             }
         }
 
@@ -449,8 +450,7 @@ class GcTeamPanel : public QWidget {
         };
 
         GcButton* createButton(const QString& text, std::function<void()> onClick) {
-            GcButton* button = new GcButton(text, this);
-            button->setMinimumHeight(gcui::dp(56));
+            GcButton* button = new GcButton(text, this, 13);
             connect(button, &QPushButton::clicked, this, [this, onClick]() {
                 onClick();
                 changed_();
@@ -465,59 +465,6 @@ class GcTeamPanel : public QWidget {
         void refreshSetPlay(GcButton* button, RoboCup::SetPlay setPlay, uint8_t code) {
             bool active = game_.data.setPlay == code && game_.kickingSide == index_;
             button->setState(gcaction::startSetPlay(side_, setPlay).isLegal(), active);
-        }
-
-        // TeamStats: score, messages (or penalty shots) and penalty counter.
-        void createStats() {
-            stats_ = new QWidget(this);
-            QVBoxLayout* layout = new QVBoxLayout(stats_);
-            layout->setContentsMargins(0, 0, 0, 0);
-            layout->setSpacing(0);
-            scoreLabel_ = gcui::makeLabel("0", 36, stats_, 700);
-            layout->addWidget(scoreLabel_);
-            // Label and value on the same line (in the frontend they are on two lines), so that the
-            // statistics take less height and the buttons next to them can be smaller.
-            messagesTitle_ = gcui::makeLabel("Messages:", 16, stats_);
-            messagesValue_ = gcui::makeLabel("", 16, stats_);
-            QLabel* penaltiesTitle = gcui::makeLabel("Penalties:", 16, stats_);
-            penaltiesValue_ = gcui::makeLabel("0", 16, stats_);
-            for (auto [title, value] : {std::pair{messagesTitle_, messagesValue_}, std::pair{penaltiesTitle, penaltiesValue_}}) {
-                value->setAlignment(Qt::AlignRight);
-                QHBoxLayout* line = new QHBoxLayout();
-                line->setSpacing(gcui::dp(8));
-                line->addWidget(title);
-                line->addStretch(1);
-                line->addWidget(value);
-                layout->addLayout(line);
-            }
-            layout->addStretch(1);
-        }
-
-        // The buttons of the team are in a 3 x 4 grid whose outer column is next to the border of
-        // the window, so the grid is mirrored for the team on the right.
-        void layoutGrid() {
-            for (QWidget* widget : std::initializer_list<QWidget*>{substitute_, timeout_, directFreeKick_, throwIn_, goal_, indirectFreeKick_,
-                                                                   goalKick_, stats_, penaltyKick_, cornerKick_}) {
-                grid_->removeWidget(widget);
-            }
-            int outer = sign_ > 0 ? 0 : 2;
-            int inner = sign_ > 0 ? 2 : 0;
-            grid_->addWidget(substitute_, 0, outer);
-            grid_->addWidget(timeout_, 1, outer);
-            grid_->addWidget(directFreeKick_, 2, outer);
-            grid_->addWidget(throwIn_, 3, outer);
-            grid_->addWidget(goal_, 0, 1, 2, 1);
-            grid_->addWidget(indirectFreeKick_, 2, 1);
-            grid_->addWidget(goalKick_, 3, 1);
-            grid_->addWidget(stats_, 0, inner, 2, 1);
-            grid_->addWidget(penaltyKick_, 2, inner);
-            grid_->addWidget(cornerKick_, 3, inner);
-            for (int i = 0; i < 3; ++i) {
-                grid_->setColumnStretch(i, 1);
-            }
-            for (int i = 0; i < 4; ++i) {
-                grid_->setRowStretch(i, 1);
-            }
         }
 
         bool shift() const {
@@ -587,7 +534,6 @@ class GcTeamPanel : public QWidget {
 
         RoboCup::Side side_;
         int index_;
-        int sign_ = 0;
         GcSelection& selection_;
         std::function<void()> changed_;
         SelectState select_;
@@ -595,7 +541,6 @@ class GcTeamPanel : public QWidget {
 
         QLabel* kickingDot_;
         QLabel* nameLabel_;
-        QGridLayout* grid_;
         GcButton* substitute_;
         GcButton* timeout_;
         GcButton* directFreeKick_;
@@ -605,7 +550,6 @@ class GcTeamPanel : public QWidget {
         GcButton* goalKick_;
         GcButton* penaltyKick_;
         GcButton* cornerKick_;
-        QWidget* stats_;
         QLabel* scoreLabel_;
         QLabel* messagesTitle_;
         QLabel* messagesValue_;
@@ -615,14 +559,15 @@ class GcTeamPanel : public QWidget {
         std::array<GcPlayerButton*, RoboCup::PlayerNumber_MAX> players_{};
 };
 
-// CenterPanel.jsx: ClockPanel, StatePanel and PenaltyPanel.
+// CenterPanel.jsx: ClockPanel and StatePanel on top of the panel, PenaltyPanel (penaltyPanel()) at the
+// bottom.
 class GcCenterPanel : public QWidget {
     public:
         GcCenterPanel(GcSelection& selection, std::function<void()> changed, QWidget* parent = nullptr)
             : QWidget(parent), selection_(selection), changed_(std::move(changed)) {
             QVBoxLayout* column = new QVBoxLayout(this);
             column->setContentsMargins(0, 0, 0, 0);
-            column->setSpacing(gcui::dp(16));
+            column->setSpacing(gcui::dp(12));
 
             column->addWidget(createClock());
 
@@ -649,22 +594,27 @@ class GcCenterPanel : public QWidget {
             refereeTimeout_ = createStateButton("Referee Timeout", []() { gcaction::timeout(std::nullopt).apply(); });
             column->addWidget(stateWidget);
 
-            QWidget* penaltyWidget = new QWidget(this);
+            penaltyWidget_ = new QWidget();
+            QWidget* penaltyWidget = penaltyWidget_;
             QGridLayout* penaltyGrid = new QGridLayout(penaltyWidget);
             penaltyGrid->setContentsMargins(0, 0, 0, 0);
             penaltyGrid->setSpacing(gcui::dp(8));
             const auto& calls = gcaction::penaltyCalls();
             for (size_t i = 0; i < calls.size(); ++i) {
-                GcButton* button = new GcButton(QString::fromStdString(calls[i].first), penaltyWidget);
+                GcButton* button = new GcButton(QString::fromStdString(calls[i].first), penaltyWidget, 13);
                 int index = static_cast<int>(i);
                 connect(button, &QPushButton::clicked, this, [this, index]() {
                     selection_.penaltyCall = selection_.penaltyCall == index ? -1 : index;
                     changed_();
                 });
-                penaltyGrid->addWidget(button, index / 2, index % 2);
+                penaltyGrid->addWidget(button, index / 4, index % 4);
                 penaltyButtons_.push_back(button);
             }
-            column->addWidget(penaltyWidget, 1);
+        }
+
+        // The penalty calls, placed by the owner of the panel.
+        QWidget* penaltyPanel() const {
+            return penaltyWidget_;
         }
 
         void refresh(const GcGame& game) {
@@ -681,17 +631,17 @@ class GcCenterPanel : public QWidget {
             layout->setContentsMargins(0, 0, 0, 0);
             layout->setSpacing(0);
 
-            phaseLabel_ = gcui::makeLabel("", 16, clock);
+            phaseLabel_ = gcui::makeLabel("", 13, clock);
             phaseLabel_->setAlignment(Qt::AlignCenter);
-            phaseLabel_->setFixedHeight(gcui::dp(24));
+            phaseLabel_->setStyleSheet(gcui::labelStyle(gcui::kTextDim, 13));
             layout->addWidget(phaseLabel_);
 
             QHBoxLayout* timer = new QHBoxLayout();
             timer->setSpacing(gcui::dp(8));
-            primaryTimer_ = gcui::makeLabel("", 60, clock, 500);
+            primaryTimer_ = gcui::makeLabel("", 34, clock, 600);
             primaryTimer_->setAlignment(Qt::AlignCenter);
             addAdditionalTime_ = new GcButton("+", clock);
-            addAdditionalTime_->setFixedSize(gcui::dp(34), gcui::dp(42));
+            addAdditionalTime_->setFixedSize(gcui::dp(36), gcui::dp(36));
             connect(addAdditionalTime_, &QPushButton::clicked, this, [this]() {
                 gcaction::addAdditionalTime().apply();
                 changed_();
@@ -699,22 +649,21 @@ class GcCenterPanel : public QWidget {
             gcui::retainSize(addAdditionalTime_);
             // The "+" button sits at the right of the clock without moving it off center.
             timer->addStretch(1);
-            timer->addSpacing(gcui::dp(34));
+            timer->addSpacing(gcui::dp(36));
             timer->addWidget(primaryTimer_);
             QVBoxLayout* plus = new QVBoxLayout();
-            plus->setContentsMargins(0, gcui::dp(12), 0, 0);
+            plus->setContentsMargins(0, gcui::dp(6), 0, 0);
             plus->addWidget(addAdditionalTime_);
             plus->addStretch(1);
             timer->addLayout(plus);
             timer->addStretch(1);
             layout->addLayout(timer);
 
-            stateLabel_ = gcui::makeLabel("", 16, clock);
+            stateLabel_ = gcui::makeLabel("", 14, clock, 600);
             stateLabel_->setAlignment(Qt::AlignCenter);
-            stateLabel_->setFixedHeight(gcui::dp(24));
             layout->addWidget(stateLabel_);
 
-            secondaryTimer_ = gcui::makeLabel("", 24, clock);
+            secondaryTimer_ = gcui::makeLabel("", 16, clock);
             secondaryTimer_->setAlignment(Qt::AlignCenter);
             gcui::retainSize(secondaryTimer_);
             layout->addWidget(secondaryTimer_);
@@ -722,8 +671,7 @@ class GcCenterPanel : public QWidget {
         }
 
         GcButton* createStateButton(const QString& text, std::function<void()> onClick) {
-            GcButton* button = new GcButton(text, this);
-            button->setMinimumHeight(gcui::dp(56));
+            GcButton* button = new GcButton(text, this, 13);
             button->hide();
             connect(button, &QPushButton::clicked, this, [this, onClick]() {
                 onClick();
@@ -806,7 +754,7 @@ class GcCenterPanel : public QWidget {
             int remaining = game_.data.secsRemaining;
             primaryTimer_->setText(gcui::formatMMSS(remaining));
             bool flash = remaining < 10 && gcui::flashOn();
-            primaryTimer_->setStyleSheet(gcui::labelStyle(flash ? "#facc15" : "#000000", 60, 500));
+            primaryTimer_->setStyleSheet(gcui::labelStyle(flash ? "#facc15" : gcui::kText, 34, 600));
             addAdditionalTime_->setVisible(!game_.isShootout());
             addAdditionalTime_->setState(gcaction::addAdditionalTime().isLegal());
             stateLabel_->setText(stateDescription());
@@ -956,47 +904,41 @@ class GcCenterPanel : public QWidget {
         GcButton* finish_;
         GcButton* refereeTimeout_;
 
+        QWidget* penaltyWidget_;
         std::vector<GcButton*> penaltyButtons_;
 };
 
-// Main.jsx: the two team panels around the center panel (mirrored when the home team defends the
-// right goal) and the undo panel below.
+// Main.jsx, rearranged for the side panel: clock and game state on top, the two teams side by side
+// (swapped when the home team defends the right goal in the shoot-out), penalty calls and undo below.
 class GameControllerTool : public QWidget {
         Q_OBJECT
 
     public:
         GameControllerTool(QWidget* parent = nullptr) : QWidget(parent) {
-            // The GameController has a light theme, unlike the rest of the simulator: everything is
-            // placed in a white container whose rule overrides the dark stylesheet of the window
-            // (children with their own stylesheet, such as buttons and labels, keep it).
-            QVBoxLayout* outer = new QVBoxLayout(this);
-            outer->setContentsMargins(0, 0, 0, 0);
-            QWidget* content = new QWidget(this);
-            content->setAttribute(Qt::WA_StyledBackground, true);
-            content->setStyleSheet("QWidget { background-color: #ffffff; border: none; }");
-            outer->addWidget(content);
-
-            QVBoxLayout* root = new QVBoxLayout(content);
-            root->setContentsMargins(gcui::dp(8), gcui::dp(8), gcui::dp(8), gcui::dp(8));
+            QVBoxLayout* root = new QVBoxLayout(this);
+            root->setContentsMargins(gcui::dp(16), gcui::dp(16), gcui::dp(16), gcui::dp(16));
             root->setSpacing(gcui::dp(16));
 
             auto changed = [this]() { refresh(); };
             home_ = new GcTeamPanel(RoboCup::Side::home, selection_, changed, this);
             away_ = new GcTeamPanel(RoboCup::Side::away, selection_, changed, this);
             center_ = new GcCenterPanel(selection_, changed, this);
+            root->addWidget(center_);
 
-            top_ = new QHBoxLayout();
-            top_->setSpacing(gcui::dp(16));
+            teams_ = new QHBoxLayout();
+            teams_->setSpacing(gcui::dp(24));
             placePanels(false);
-            root->addLayout(top_, 1);
+            root->addLayout(teams_, 1);
+
+            root->addWidget(sectionTitle("Penalties"));
+            root->addWidget(center_->penaltyPanel());
 
             // UndoPanel.jsx: the most recent action is on the right.
+            root->addWidget(sectionTitle("Undo"));
             QHBoxLayout* undo = new QHBoxLayout();
             undo->setSpacing(gcui::dp(8));
             for (uint32_t states = 1; states <= undoButtons_.size(); ++states) {
-                GcButton* button = new GcButton("Undo", this);
-                // h-10 in the frontend; a bit taller here so that the scaled label is not clipped.
-                button->setFixedHeight(gcui::dp(52));
+                GcButton* button = new GcButton("Undo", this, 12);
                 connect(button, &QPushButton::clicked, this, [this, states]() {
                     gcaction::undo(states).apply();
                     refresh();
@@ -1028,7 +970,7 @@ class GameControllerTool : public QWidget {
                 return;
             RoboCupGameControlData data{};
             bool running = GameControllerBridge::instance().readControlData(data, true);
-            for (QWidget* widget : std::initializer_list<QWidget*>{home_, center_, away_}) {
+            for (QWidget* widget : std::initializer_list<QWidget*>{home_, center_, away_, center_->penaltyPanel()}) {
                 widget->setEnabled(running);
             }
             if (!running) {
@@ -1046,9 +988,9 @@ class GameControllerTool : public QWidget {
                 placePanels(mirror);
             }
 
-            home_->refresh(game, mirror ? -1 : 1);
+            home_->refresh(game);
             center_->refresh(game);
-            away_->refresh(game, mirror ? 1 : -1);
+            away_->refresh(game);
 
             std::vector<std::string> names = GameControllerBridge::instance().undoNames(undoButtons_.size());
             for (size_t i = 0; i < undoButtons_.size(); ++i) {
@@ -1104,21 +1046,25 @@ class GameControllerTool : public QWidget {
             return game;
         }
 
+        QLabel* sectionTitle(const QString& text) {
+            QLabel* label = gcui::makeLabel(text.toUpper(), 12, this, 600);
+            label->setStyleSheet(gcui::labelStyle(gcui::kTextDim, 12, 600));
+            return label;
+        }
+
         void placePanels(bool mirror) {
             mirror_ = mirror;
-            top_->removeWidget(home_);
-            top_->removeWidget(center_);
-            top_->removeWidget(away_);
-            top_->addWidget(mirror ? away_ : home_, 4);
-            top_->addWidget(center_, 5);
-            top_->addWidget(mirror ? home_ : away_, 4);
+            teams_->removeWidget(home_);
+            teams_->removeWidget(away_);
+            teams_->addWidget(mirror ? away_ : home_, 1);
+            teams_->addWidget(mirror ? home_ : away_, 1);
         }
 
         GcSelection selection_;
         GcPhase lastPhase_ = GcPhase::FirstHalf;
         bool mirror_ = false;
 
-        QHBoxLayout* top_;
+        QHBoxLayout* teams_;
         GcTeamPanel* home_;
         GcTeamPanel* away_;
         GcCenterPanel* center_;

@@ -158,7 +158,7 @@ void GameControllerBridge::createGameController() {
     TeamParams away{};
     away.number = kAwayTeamNumber;
     away.fieldPlayerColor = Color::blue;
-    away.goalkeeperColor = Color::yellow;
+    away.goalkeeperColor = Color::blue;
 
     TestParams test{};
     test.noDelay = false;

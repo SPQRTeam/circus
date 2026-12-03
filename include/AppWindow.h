@@ -7,7 +7,6 @@
 #include <QLabel>
 #include <QMainWindow>
 #include <QPushButton>
-#include <QTabWidget>
 #include <QObject>
 #include <QVBoxLayout>
 #include <QVariantList>
@@ -19,8 +18,7 @@
 #include "MujocoContext.h"
 #include "SimulationThread.h"
 #include "SimulationViewport.h"
-#include "frontend/game_controller_panel_column/GameControllerPanelColumnContainer.h"
-#include "frontend/game_controller_panel_header/GameControllerPanelHeaderContainer.h"
+#include "frontend/ConsoleWidget.h"
 #include "frontend/GameControllerTool.h"
 
 namespace spqr {
@@ -45,16 +43,14 @@ class AppWindow : public QMainWindow {
 
         static void cleanupSharedMemory();
 
-        QVBoxLayout* mainLayout = nullptr;
-        QHBoxLayout* contentLayout = nullptr;
+        // Tool bar (Open, Play/Pause, sim time) above the 3D view and the side panel: the
+        // GameController operator panel, and the console below it.
+        QHBoxLayout* simulationLayout = nullptr;  // 3D view (or placeholder) | side panel
+        QWidget* sidePanel = nullptr;
         QWidget* viewportContainer = nullptr;
         QLabel* viewportPlaceholder = nullptr;
-
-        GameControllerPanelColumnContainer* gameControllerPanelColumnContainer = nullptr;
-        GameControllerPanelHeaderContainer* gameControllerPanelHeaderContainer = nullptr;
-
-        QTabWidget* tabs = nullptr;  // "Simulation": 3D view; "Game Controller": the operator panel
         QPushButton* playPauseButton = nullptr;
+        QLabel* simTimeLabel = nullptr;
         bool playing = false;
 
         std::unique_ptr<MujocoContext> mujContext;
