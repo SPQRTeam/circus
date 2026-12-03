@@ -19,6 +19,7 @@
 #include "SimulationThread.h"
 #include "SimulationViewport.h"
 #include "frontend/ConsoleWidget.h"
+#include "frontend/SystemMonitor.h"
 #include "frontend/GameControllerTool.h"
 
 namespace spqr {
