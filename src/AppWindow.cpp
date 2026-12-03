@@ -59,10 +59,31 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    QWidget* centralWidget = new QWidget(this);
-    centralWidget->setStyleSheet("background-color: #1a1a1a;");
-    centralWidget->setLayout(mainLayout);
-    setCentralWidget(centralWidget);
+    QWidget* simulationTab = new QWidget(this);
+    simulationTab->setLayout(mainLayout);
+
+    tabs = new QTabWidget(this);
+    tabs->setStyleSheet("QWidget { background-color: #1a1a1a; }"
+                        "QTabBar::tab { background: #2a2a2a; color: #cccccc; padding: 6px 16px; }"
+                        "QTabBar::tab:selected { background: #444444; color: white; }"
+                        "QPushButton { background-color: #444444; color: white; border: 1px solid #666666; border-radius: 3px; padding: 3px 12px; }"
+                        "QPushButton:hover { background-color: #595959; }");
+    tabs->addTab(simulationTab, "Simulation");
+    tabs->addTab(new QWidget(this), "Game Controller");  // replaced by the panel when a scene is loaded
+    setCentralWidget(tabs);
+
+    // Scene and simulation controls, at the right of the tab bar
+    QWidget* controls = new QWidget(this);
+    QHBoxLayout* controlsLayout = new QHBoxLayout(controls);
+    controlsLayout->setContentsMargins(0, 2, 4, 2);
+    QPushButton* openButton = new QPushButton("Open", controls);
+    playPauseButton = new QPushButton("Play", controls);
+    playPauseButton->setEnabled(false);
+    controlsLayout->addWidget(openButton);
+    controlsLayout->addWidget(playPauseButton);
+    tabs->setCornerWidget(controls, Qt::TopRightCorner);
+    connect(openButton, &QPushButton::clicked, this, &AppWindow::openScene);
+    connect(playPauseButton, &QPushButton::clicked, this, [this]() { playing ? pauseSimulation() : playSimulation(); });
 
     // Create horizontal layout for GameControllerPanelColumnContainer and viewport
     contentLayout = new QHBoxLayout();
@@ -72,10 +93,6 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     QWidget* contentWidget = new QWidget(this);
     contentWidget->setLayout(contentLayout);
     mainLayout->addWidget(contentWidget);
-
-    toolsPanelSpace = new QWidget(this);
-    mainLayout->addWidget(toolsPanelSpace);
-    centralWidget->installEventFilter(this);
 
     if (!scenePath) {
         viewportPlaceholder = new QLabel("Circus\nSPQR Team Simulator", this);
@@ -89,29 +106,6 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
         contentLayout->addWidget(viewportPlaceholder);
     }
 
-    if (toolsPanel) {
-        mainLayout->removeWidget(toolsPanel);
-        toolsPanel->deleteLater();
-        toolsPanel = nullptr;
-    }
-    toolsPanel = new ToolsPanel(true, *mujContext, this);
-    attachToolsPanel();
-
-    // Connect ToolsPanel signals
-    connect(toolsPanel, &ToolsPanel::openRequested, this, &AppWindow::openScene);
-    connect(toolsPanel, &ToolsPanel::playRequested, this, &AppWindow::playSimulation);
-    connect(toolsPanel, &ToolsPanel::pauseRequested, this, &AppWindow::pauseSimulation);
-    connect(toolsPanel, &ToolsPanel::resizeDragStarted, this, [this]() {
-        if (viewport) {
-            viewport->pauseRendering();
-        }
-    });
-    connect(toolsPanel, &ToolsPanel::resizeDragEnded, this, [this]() {
-        if (viewport) {
-            viewport->resumeRendering();
-        }
-    });
-
     if (scenePath) {
         // A scene name is looked up in <config>/scenes; anything else is a path to the scene file
         if (!std::filesystem::exists(*scenePath))
@@ -119,35 +113,6 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
         QString fileArg = QString::fromLocal8Bit(scenePath->c_str());
         loadScene(fileArg);
     }
-}
-
-// The tools panel is not part of the layout: it lies over the bottom of the window, so opening it
-// covers the 3D view instead of shrinking it. The layout only keeps room for its collapsed header.
-void AppWindow::attachToolsPanel() {
-    toolsPanel->setParent(centralWidget());
-    // The viewport is a native window, which is drawn above every non-native sibling.
-    toolsPanel->setAttribute(Qt::WA_NativeWindow);
-    toolsPanel->installEventFilter(this);
-    toolsPanel->show();
-    placeToolsPanel();
-}
-
-void AppWindow::placeToolsPanel() {
-    if (!toolsPanel || !centralWidget()) {
-        return;
-    }
-    QWidget* central = centralWidget();
-    toolsPanelSpace->setFixedHeight(toolsPanel->collapsedHeight());
-    int height = toolsPanel->height();
-    toolsPanel->setGeometry(0, central->height() - height, central->width(), height);
-    toolsPanel->raise();
-}
-
-bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
-    if ((watched == centralWidget() || watched == toolsPanel) && event->type() == QEvent::Resize) {
-        placeToolsPanel();
-    }
-    return QMainWindow::eventFilter(watched, event);
 }
 
 void AppWindow::openScene() {
@@ -214,12 +179,6 @@ void AppWindow::loadScene(const QString& yaml_file) {
         gameControllerPanelColumnContainer = new GameControllerPanelColumnContainer(this);
         contentLayout->insertWidget(0, gameControllerPanelColumnContainer);
 
-        if (toolsPanel) {
-            mainLayout->removeWidget(toolsPanel);
-            toolsPanel->deleteLater();
-            toolsPanel = nullptr;
-        }
-
         viewportContainer = QWidget::createWindowContainer(viewport.get());
         viewportContainer->setParent(nullptr);
         viewportContainer->setWindowFlags(Qt::Widget);
@@ -229,27 +188,11 @@ void AppWindow::loadScene(const QString& yaml_file) {
         contentLayout->setContentsMargins(0, 0, 5, 0);
         contentLayout->setSpacing(5);  // Space between GameControllerPanelColumnContainer and viewport
 
-        toolsPanel = new ToolsPanel(false, *mujContext, this);
-        attachToolsPanel();
-
-        mainLayout->setSpacing(5);  // Space between viewport area and the room of the toolsPanel
-
-        // Reconnect ToolsPanel signals
-        connect(toolsPanel, &ToolsPanel::openRequested, this, &AppWindow::openScene);
-        connect(toolsPanel, &ToolsPanel::playRequested, this, &AppWindow::playSimulation);
-        connect(toolsPanel, &ToolsPanel::pauseRequested, this, &AppWindow::pauseSimulation);
-        connect(toolsPanel, &ToolsPanel::resizeDragStarted, this, [this]() {
-            if (viewport) {
-                sim->pause();
-                viewport->pauseRendering();
-            }
-        });
-        connect(toolsPanel, &ToolsPanel::resizeDragEnded, this, [this]() {
-            if (viewport) {
-                viewport->resumeRendering();
-                sim->play();
-            }
-        });
+        // The operator panel of the GameController, alone in its tab
+        QWidget* previous = tabs->widget(1);
+        tabs->removeTab(1);
+        delete previous;
+        tabs->insertTab(1, new GameControllerTool(this), "Game Controller");
 
         sim = std::make_unique<SimulationThread>(mujContext->model, mujContext->data);
         sim->setMaxSimulationTime(parser.getSceneInfo().simulationConfig.simulation.max_simulation_time);
@@ -301,7 +244,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         RobotManager::instance().receiveCommandMessages();
 
         // Set initial simulation state (playing when scene is loaded)
-        toolsPanel->setSimulationPlaying(true);
+        setPlaying(true);
 
     } catch (const std::exception& e) {
         QMessageBox::critical(this, "Error", QString("Error loading scene: %1").arg(e.what()));
@@ -313,19 +256,21 @@ void AppWindow::loadScene(const QString& yaml_file) {
 void AppWindow::playSimulation() {
     if (sim && sim->isRunning()) {
         sim->play();
-        if (toolsPanel) {
-            toolsPanel->setSimulationPlaying(true);
-        }
+        setPlaying(true);
     }
 }
 
 void AppWindow::pauseSimulation() {
     if (sim && sim->isRunning()) {
         sim->pause();
-        if (toolsPanel) {
-            toolsPanel->setSimulationPlaying(false);
-        }
+        setPlaying(false);
     }
+}
+
+void AppWindow::setPlaying(bool isPlaying) {
+    playing = isPlaying;
+    playPauseButton->setEnabled(true);
+    playPauseButton->setText(playing ? "Pause" : "Play");
 }
 
 void AppWindow::signalHandler(int signal) {

@@ -4,6 +4,7 @@
 
 #include "GameControllerBridge.h"
 #include "RobotManager.h"
+#include "sensors/Camera.h"
 
 namespace spqr {
 
@@ -104,6 +105,8 @@ void SimulationThread::run() {
                 const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
 
                 RobotManager::instance().sendStateMessages(publishImages);
+                if (publishImages)
+                    Camera::frameRequested = true;  // render the frames for the next control step
                 RobotManager::instance().receiveCommandMessages();
             }
             // DEBUG: real time spent computing kControlDecimation physics steps, vs. the sim-time budget they represent.

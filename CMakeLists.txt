@@ -25,7 +25,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(QT_QML_GENERATE_QMLLS_INI ON)  # For QML language server support
 file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/.clangd"
   "CompileFlags:\n  CompilationDatabase: ${CMAKE_CURRENT_BINARY_DIR}\n")
 add_compile_definitions(PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
@@ -46,7 +45,7 @@ option(BUILD_PYTHON_BINDINGS "Build python bindings" ON)
 # ============================= Dependencies ==================================================
 find_package(Eigen3 REQUIRED)
 find_package(OpenGL REQUIRED)
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGLWidgets Quick Charts)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGLWidgets)
 
 # Optional deps (linked only if found)
 find_package(nlohmann_json QUIET)
@@ -221,21 +220,15 @@ set(_EXTRA_LIBS
   Qt6::Core
   Qt6::Widgets
   Qt6::OpenGLWidgets
-  Qt6::Quick
-  Qt6::Charts
   ${_PUGI_TGT}
   CURL::libcurl
   nlohmann_json::nlohmann_json
   game_controller_api
 )
 
-# Add util library for PTY support on Linux
-if(UNIX AND NOT APPLE)
-  list(APPEND _EXTRA_LIBS util)
-endif()
 
 # --- Build core library (ensure AUTOMOC is on for the target)
-add_library(${LIBRARY} STATIC ${SOURCES} ${QML_RESOURCES})
+add_library(${LIBRARY} STATIC ${SOURCES})
 target_sources(${LIBRARY} PRIVATE ${HEADERS} ${ALL_UIS} ${ALL_QRCS}) # Just used for IDE discovering headers
 
 set_target_properties(${LIBRARY} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)

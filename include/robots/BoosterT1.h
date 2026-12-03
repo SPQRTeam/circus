@@ -22,9 +22,8 @@
 #include "ipc/SharedMemoryReader.h"
 #include "ipc/SharedMemoryWriter.h"
 #include "robots/Robot.h"
-#include "sensors/CameraDepth.h"
 #include "sensors/CameraInfo.h"
-#include "sensors/CameraRGB.h"
+#include "sensors/Camera.h"
 #include "sensors/GroundRelativePosition.h"
 #include "sensors/Imu.h"
 #include "sensors/Joint.h"
@@ -87,8 +86,7 @@ class BoosterT1 : public Robot {
         Imu* imu = nullptr;
         Joints* joints = nullptr;
         Oracle* oracle = nullptr;
-        CameraRGB* rgbCamera;
-        CameraDepth* depthCamera;
+        Camera* camera = nullptr;  // RGB and aligned depth
         CameraInfo* rgbCameraInfo = nullptr;
 
         BoosterT1(const std::string& name, const std::string& type, uint8_t number, const Eigen::Vector3d& initPosition,
@@ -150,20 +148,15 @@ class BoosterT1 : public Robot {
                                   {JointValue::ANKLE_RIGHT_PITCH, 0},
                                   {JointValue::ANKLE_RIGHT_ROLL, 0}});
 
-            rgbCamera = new CameraRGB(mujCtx, (name + "_rgb_cam").c_str());
-            // Use RGB viewpoint for simulated depth to provide aligned depth-to-color.
-            // This avoids parallax between rgb_cam and depth_cam when unprojecting RGB detections.
-            depthCamera = new CameraDepth(mujCtx, (name + "_rgb_cam").c_str());
+            camera = new Camera(mujCtx, name + "_rgb_cam");  // depth from the same view, aligned to RGB
             rgbCameraInfo = new CameraInfo(mujCtx->model, (name + "_rgb_cam").c_str());
             // Create Oracle with the pose and all robots
             oracle = new Oracle(mujCtx->model, mujCtx->data, name, pose);
 
             if (connectMode_ == "shm") {
-                const uint32_t width = static_cast<uint32_t>(rgbCamera->getWidth());
-                const uint32_t height = static_cast<uint32_t>(rgbCamera->getHeight());
-                const size_t rgbBytes = static_cast<size_t>(width) * height * 3;
-                const size_t depthBytes = static_cast<size_t>(width) * height * 2;
-                imageBuffer_.resize(rgbBytes + depthBytes);
+                const uint32_t width = static_cast<uint32_t>(camera->getWidth());
+                const uint32_t height = static_cast<uint32_t>(camera->getHeight());
+                imageBuffer_.resize(camera->framesBytes());
 
                 // Configuration of shm channels
                 image_writer_.configure(image_shm_path, imageBuffer_.size(),
@@ -236,10 +229,7 @@ class BoosterT1 : public Robot {
             if (!publishImages) {
                 return;
             }
-            const auto& rgbFrame = rgbCamera->getImage();
-            const auto& depthFrame = depthCamera->getDepth16UC1();
-            std::memcpy(imageBuffer_.data(), rgbFrame.data(), rgbFrame.size());
-            std::memcpy(imageBuffer_.data() + rgbFrame.size(), depthFrame.data(), depthFrame.size());
+            camera->copyFrames(imageBuffer_.data());
             image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
         }
 
@@ -249,8 +239,7 @@ class BoosterT1 : public Robot {
             sensors["head_pose"] = headPose;
             sensors["imu"] = imu;
             sensors["joints"] = joints;
-            sensors["rgb_camera"] = rgbCamera;
-            sensors["depth_camera"] = depthCamera;
+            sensors["camera"] = camera;
             sensors["camera_info"] = rgbCameraInfo;
             return sensors;
         }
@@ -266,8 +255,7 @@ class BoosterT1 : public Robot {
             imu->update();
             joints->update();
             oracle->update();
-            rgbCamera->update();
-            depthCamera->update();
+            camera->update();
             rgbCameraInfo->update();
         }
 

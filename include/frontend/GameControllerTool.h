@@ -22,7 +22,6 @@
 
 #include "GameControllerActions.h"
 #include "GameControllerBridge.h"
-#include "frontend/tools_panel/tools/Tool.h"
 
 // Operator interface of the official GameController, ported from the React frontend in
 // external/GameController/frontend/src/components/main. The layout, labels, colors and the
@@ -962,27 +961,14 @@ class GcCenterPanel : public QWidget {
 
 // Main.jsx: the two team panels around the center panel (mirrored when the home team defends the
 // right goal) and the undo panel below.
-class GameControllerTool : public Tool {
+class GameControllerTool : public QWidget {
         Q_OBJECT
 
     public:
-        GameControllerTool(QWidget* parent = nullptr) : Tool(ToolType::GAME_CONTROLLER, parent) {
-            // Clear the default "Select a source" label from base Tool class
-            QLayout* oldLayout = layout();
-            if (oldLayout) {
-                QLayoutItem* item;
-                while ((item = oldLayout->takeAt(0)) != nullptr) {
-                    if (item->widget()) {
-                        delete item->widget();
-                    }
-                    delete item;
-                }
-                delete oldLayout;
-            }
-
+        GameControllerTool(QWidget* parent = nullptr) : QWidget(parent) {
             // The GameController has a light theme, unlike the rest of the simulator: everything is
-            // placed in a white container whose rule overrides the dark stylesheets of the Tool and
-            // of the window (children with their own stylesheet, such as buttons and labels, keep it).
+            // placed in a white container whose rule overrides the dark stylesheet of the window
+            // (children with their own stylesheet, such as buttons and labels, keep it).
             QVBoxLayout* outer = new QVBoxLayout(this);
             outer->setContentsMargins(0, 0, 0, 0);
             QWidget* content = new QWidget(this);
@@ -1035,11 +1021,11 @@ class GameControllerTool : public Tool {
             refresh();
         }
 
-        // The tool refreshes itself more often than the periodic update of the tools panel.
-        void update() override {}
-
     private:
+        // Mirrors the GameController state; skipped while the tab is hidden.
         void refresh() {
+            if (!isVisible())
+                return;
             RoboCupGameControlData data{};
             bool running = GameControllerBridge::instance().readControlData(data, true);
             for (QWidget* widget : std::initializer_list<QWidget*>{home_, center_, away_}) {

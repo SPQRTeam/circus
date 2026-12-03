@@ -19,18 +19,6 @@ class SimulationViewport : public QOpenGLWindow {
             camerasEnabled_ = enabled;
         }
 
-        void pauseRendering() {
-            if (timer) {
-                timer->stop();
-            }
-        }
-
-        void resumeRendering() {
-            if (timer) {
-                timer->start(16);
-            }
-        }
-
     protected:
         void initializeGL() override;
         void resizeGL(int w, int h) override;
@@ -43,6 +31,15 @@ class SimulationViewport : public QOpenGLWindow {
         void keyPressEvent(QKeyEvent* event) override;
 
     private:
+        /**
+         * @brief Called every frame: repaints the view when it is on screen, otherwise renders only
+         * the robot cameras, which the robots need even when the 3D view is hidden.
+         */
+        void tick();
+
+        /// Renders every robot camera offscreen, if the simulation asked for new frames. Needs the GL context current.
+        void renderCameras();
+
         bool camerasEnabled_ = true;
         QPointF lastMousePosition;
         mjtMouse mouseAction = mjMOUSE_NONE;

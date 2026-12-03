@@ -72,23 +72,10 @@ struct SimulationConfig {
         GameConfig game;
 };
 
-struct CellData {
-        int row;
-        int column;
-        string stream;
-};
-
-struct GuiConfig {
-        int rows = 1;
-        int columns = 4;
-        std::vector<CellData> cellData;
-};
-
 struct SceneSpec {
         SimulationConfig simulationConfig;
         std::vector<std::shared_ptr<Team>> teams;
         std::vector<ObstacleSpec> obstacles;
-        GuiConfig guiConfig;
 };
 
 class SceneParser {

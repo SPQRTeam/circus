@@ -5,15 +5,17 @@
 #include <qnamespace.h>
 #include <qpoint.h>
 
+#include <algorithm>
+
 #include "RobotManager.h"
-#include "sensors/Sensor.h"
+#include "sensors/Camera.h"
 
 namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)
     : model(mujContext.model), data(mujContext.data), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
     timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, QOverload<>::of(&SimulationViewport::update));
+    connect(timer, &QTimer::timeout, this, &SimulationViewport::tick);
     timer->start(16);
     mjv_defaultPerturb(&pert);
 
@@ -26,6 +28,11 @@ SimulationViewport::SimulationViewport(MujocoContext& mujContext)
 }
 
 void SimulationViewport::initializeGL() {
+    // The robot cameras render offscreen at their own resolution: make the buffer large enough
+    for (int i = 0; i < model->ncam; ++i) {
+        model->vis.global.offwidth = std::max(model->vis.global.offwidth, model->cam_resolution[2 * i]);
+        model->vis.global.offheight = std::max(model->vis.global.offheight, model->cam_resolution[2 * i + 1]);
+    }
     mjr_defaultContext(context);
     mjr_makeContext(model, context, mjFONTSCALE_100);
 }
@@ -48,25 +55,26 @@ void SimulationViewport::paintGL() {
     mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
     mjr_render(viewport, scene, context);
 
-    if (!camerasEnabled_)
-        return;
+    if (camerasEnabled_)
+        renderCameras();  // each camera renders its own scene, the main one is left untouched
+}
 
-    // Render cameras offscreen and save images
-    for (int i = 0; i < RobotManager::instance().getRobots().size(); ++i) {
-        auto robot = RobotManager::instance().getRobots()[i];
-
-        std::map<std::string, Sensor*> sensors = robot->getSensors();
-        CameraRGB* rgbCamera = dynamic_cast<CameraRGB*>(sensors["rgb_camera"]);
-        CameraDepth* depthCamera = dynamic_cast<CameraDepth*>(sensors["depth_camera"]);
-
-        if (rgbCamera)
-            rgbCamera->render();
-        if (depthCamera)
-            depthCamera->render();
+void SimulationViewport::tick() {
+    if (isExposed()) {
+        update();
+    } else if (camerasEnabled_ && isValid() && Camera::frameRequested) {
+        makeCurrent();
+        renderCameras();
+        doneCurrent();
     }
+}
 
-    // Restore main viewport scene
-    mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
+void SimulationViewport::renderCameras() {
+    if (!Camera::frameRequested.exchange(false))
+        return;
+    for (const auto& robot : RobotManager::instance().getRobots())
+        if (auto* camera = dynamic_cast<Camera*>(robot->getSensors()["camera"]))
+            camera->render();
 }
 
 void SimulationViewport::wheelEvent(QWheelEvent* event) {
