@@ -211,8 +211,8 @@ string SceneParser::buildMuJoCoXml() {
     // map.append_attribute("shadowsize") = "0";
     // The headlight follows the camera; it is kept dim so that it only lifts the shadows.
     xml_node headlight = visual.append_child("headlight");
-    headlight.append_attribute("ambient") = "0.15 0.15 0.15";
-    headlight.append_attribute("diffuse") = "0.3 0.3 0.3";
+    headlight.append_attribute("ambient") = "0.1 0.1 0.1";
+    headlight.append_attribute("diffuse") = "0.25 0.25 0.25";
     headlight.append_attribute("specular") = "0 0 0";
 
     for (const string& robotType : robotTypes)
@@ -220,12 +220,12 @@ string SceneParser::buildMuJoCoXml() {
 
     xml_node asset = mujoco.append_child("asset");
 
-    // TODO: This could be parametrized as well. Kinda useless.
+    // Sky: light blue-gray above, darker towards the horizon
     xml_node texture = asset.append_child("texture");
     texture.append_attribute("type") = "skybox";
     texture.append_attribute("builtin") = "gradient";
-    texture.append_attribute("rgb1") = "1 1 1";
-    texture.append_attribute("rgb2") = "1 1 1";
+    texture.append_attribute("rgb1") = "0.62 0.70 0.80";
+    texture.append_attribute("rgb2") = "0.22 0.24 0.27";
     texture.append_attribute("width") = "512";
     texture.append_attribute("height") = "512";
 
@@ -233,15 +233,15 @@ string SceneParser::buildMuJoCoXml() {
     xml_node actuator = mujoco.append_child("actuator");
     xml_node sensor = mujoco.append_child("sensor");
 
-    // A directional light from above shades the meshes. The ambient part is kept low because it
-    // adds up with the headlight: with an almost full ambient light, light materials (the T2 is
-    // almost white) saturate to a flat white.
+    // A directional light, slightly slanted so that the meshes are shaded and cast a visible
+    // shadow. The ambient part is kept low because it adds up with the headlight: with an almost
+    // full ambient light, light materials (the T2 is almost white) saturate to a flat white.
     xml_node light = worldbody.append_child("light");
     light.append_attribute("ambient") = "0.3 0.3 0.3";
-    light.append_attribute("diffuse") = "0.6 0.6 0.6";
+    light.append_attribute("diffuse") = "0.65 0.65 0.65";
     light.append_attribute("specular") = "0.1 0.1 0.1";
     light.append_attribute("pos") = "0 0 50";
-    light.append_attribute("dir") = "0 0 -1";
+    light.append_attribute("dir") = "0.25 0.35 -1";
     light.append_attribute("directional") = "true";
     light.append_attribute("castshadow") = "false";
 

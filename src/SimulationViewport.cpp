@@ -5,6 +5,7 @@
 #include <qnamespace.h>
 #include <qpoint.h>
 
+#include <QSurfaceFormat>
 #include <algorithm>
 
 #include "RobotManager.h"
@@ -14,16 +15,21 @@ namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)
     : model(mujContext.model), data(mujContext.data), dataMutex(mujContext.mutex), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
+    QSurfaceFormat surfaceFormat = format();
+    surfaceFormat.setSamples(4);  // antialiasing
+    setFormat(surfaceFormat);
+
     timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &SimulationViewport::tick);
     timer->start(16);
     mjv_defaultPerturb(&pert);
 
-    cam->distance = 15.f;
+    // The whole field, from behind a touchline
+    cam->distance = 17.f;
     cam->azimuth = 90.f;
-    cam->elevation = -45.f;
+    cam->elevation = -40.f;
     cam->lookat[0] = 0.f;
-    cam->lookat[1] = -1.f;
+    cam->lookat[1] = -0.5f;
     cam->lookat[2] = 0.f;
 }
 
