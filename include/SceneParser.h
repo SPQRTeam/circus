@@ -66,6 +66,7 @@ struct GameConfig {
 };
 
 struct SimulationConfig {
+        std::string configDir;  // the --config directory (see README): simulation.yaml, framework.yaml, scenes/, fields/, formations/
         SimulationSettings simulation;
         FieldConfig field;
         GameConfig game;
@@ -92,7 +93,7 @@ struct SceneSpec {
 
 class SceneParser {
     public:
-        SceneParser(const string& yamlPath);
+        SceneParser(const string& yamlPath, const string& configDir);
         string buildMuJoCoXml();
         const SceneSpec& getSceneInfo() const {
             return scene;

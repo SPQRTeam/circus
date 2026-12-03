@@ -234,8 +234,6 @@ void GameControllerBridge::createGameController() {
     lastSimTime_ = mujContext_->data->time;
     pendingMs_ = 0.0;
 
-    loadFormation();
-
     lastHalf_ = -1;
     refereeSign_ = -1.f;
     RoboCupGameControlData initial{};
@@ -485,9 +483,9 @@ void GameControllerBridge::placeBallInWorld(float x, float y, float z) {
 // substituted out, send the robot to wait one metre further out than where it was spawned at the
 // side of the field, facing the field: every robot has its own spot, so penalized robots do not
 // run into each other. Only when the penalty is removed in the GameController (robots may come
-// back only then, not when their penalty time is up) is the robot put back on the touchline at
-// ReadyFormation::penalizedPose, where the localization of the framework is reset when its
-// penalty is over.
+// back only then, not when their penalty time is up) is the robot put back on its touchline, level
+// with its own penalty mark, facing the field: where the rules return a robot, and where the
+// robots' localization is reset when their penalty is over.
 void GameControllerBridge::placePenalizedRobots() {
     RoboCupGameControlData data{};
     if (!readGame(gameController_, true, data)) {
@@ -529,9 +527,7 @@ void GameControllerBridge::placePenalizedRobots() {
                     continue;
                 }
                 if (returning) {
-                    Pose pose = penalizedPose_.value_or(Pose{-(config_->field.width * 0.5f - config_->field.penalty_mark_distance),
-                                                             -config_->field.height * 0.5f, static_cast<float>(M_PI_2)});
-                    placeOnTouchline(*robot, pose.x, placed);
+                    placeOnTouchline(*robot, -(config_->field.width * 0.5f - config_->field.penalty_mark_distance), placed);
                 } else if (removed) {
                     placeOutside(*robot);
                 }
@@ -595,9 +591,9 @@ void GameControllerBridge::placeInTeamFrame(const Robot& robot, float x, float y
 void GameControllerBridge::placeOnTouchline(const Robot& robot, float teamX, std::vector<std::pair<float, float>>& occupied) {
     const FieldConfig& field = config_->field;
     const float halfLength = field.width * 0.5f;
-    // The touchline at -y of the team frame, facing the field (ReadyFormation::penalizedPose).
-    const float teamY = penalizedPose_ ? penalizedPose_->y : -field.height * 0.5f;
-    const float teamTheta = penalizedPose_ ? penalizedPose_->theta : static_cast<float>(M_PI_2);
+    // The touchline at -y of the team frame, facing the field.
+    const float teamY = -field.height * 0.5f;
+    const float teamTheta = static_cast<float>(M_PI_2);
     const float sign = robot.colorName == "blue" ? -1.f : 1.f;
 
     // Spots taken by the other robots and by those just placed (world frame).
@@ -655,28 +651,6 @@ void GameControllerBridge::placeOnTouchline(const Robot& robot, float teamX, std
 
     placeInTeamFrame(robot, best, teamY, teamTheta);
     occupied.emplace_back(sign * best, sign * teamY);
-}
-
-// Same file as ReadyFormation: fieldIO -> formationIO.yaml in the config of the framework.
-void GameControllerBridge::loadFormation() {
-    penalizedPose_.reset();
-
-    const char* root = std::getenv("FRAMEWORK_PATH") ? std::getenv("FRAMEWORK_PATH") : std::getenv("PIXI_PROJECT_ROOT");
-    if (!root) {
-        std::cerr << "GameController: framework not found, returning robots are placed from the field geometry" << std::endl;
-        return;
-    }
-    const std::string& field = config_->game.field;
-    const std::string suffix = field.rfind("field", 0) == 0 ? field.substr(5) : field;
-    const std::string path = std::string(root) + "/src/app/config/formations/formation" + suffix + ".yaml";
-    try {
-        YAML::Node formation = YAML::LoadFile(path);
-        const YAML::Node pose = formation["penalizedPose"];
-        penalizedPose_ = Pose{pose[0].as<float>(), pose[1].as<float>(), pose[2].as<float>()};
-    } catch (const YAML::Exception& e) {
-        std::cerr << "GameController: cannot read " << path << " (" << e.what() << "), returning robots are placed from the field geometry"
-                  << std::endl;
-    }
 }
 
 void GameControllerBridge::placeRobotInWorld(const Robot& robot, float x, float y, float theta) {

@@ -132,14 +132,6 @@ class GameControllerBridge {
         void placeInTeamFrame(const Robot& robot, float x, float y, float theta);
         // Places the robot on the touchline at the first free spot from teamX (team frame).
         void placeOnTouchline(const Robot& robot, float teamX, std::vector<std::pair<float, float>>& occupied);
-        void loadFormation();
-
-        // penalizedPose [x, y, theta] in the team frame, read from the formation of the framework
-        // for the field in use (src/app/config/formations), as ReadyFormation does.
-        struct Pose {
-                float x, y, theta;
-        };
-        std::optional<Pose> penalizedPose_;
 
         std::mutex mutex_;
         MujocoContext* mujContext_ = nullptr;

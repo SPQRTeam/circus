@@ -21,28 +21,11 @@ using namespace pugi;
 using namespace std;
 namespace spqr {
 
-SceneParser::SceneParser(const string& yamlPath) {
+SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
     sceneRoot = YAML::LoadFile(yamlPath);
+    scene.simulationConfig.configDir = configDir;
 
-    // Load simulation config
-    if (!sceneRoot["simulation_config"])
-        throw runtime_error("Scene missing 'simulation_config' entry.");
-
-    // Simulation configs are owned by maximus (src/app/sim/simulation_configs). Resolve them from
-    // the framework tree (FRAMEWORK_PATH / PIXI_PROJECT_ROOT) so circus and maximus stay in sync,
-    // falling back to circus' own resources for standalone use.
-    string simConfigName = sceneRoot["simulation_config"].as<string>();
-    const string simConfigFileName = simConfigName + ".yaml";
-    filesystem::path simConfigPath;
-    const char* fwkRoot = std::getenv("FRAMEWORK_PATH") ? std::getenv("FRAMEWORK_PATH") : std::getenv("PIXI_PROJECT_ROOT");
-    if (fwkRoot) {
-        filesystem::path maximusSimConfigPath = filesystem::path(fwkRoot) / "src" / "app" / "sim" / "simulation_configs" / simConfigFileName;
-        if (filesystem::exists(maximusSimConfigPath))
-            simConfigPath = maximusSimConfigPath;
-    }
-    if (simConfigPath.empty())
-        simConfigPath = filesystem::path(PROJECT_ROOT) / "resources" / "config" / "simulation_configs" / simConfigFileName;
-
+    const filesystem::path simConfigPath = filesystem::path(configDir) / "simulation.yaml";
     if (!filesystem::exists(simConfigPath))
         throw runtime_error("Simulation config file does not exist: " + simConfigPath.string());
 
@@ -57,7 +40,6 @@ SceneParser::SceneParser(const string& yamlPath) {
     // Load game configuration
     if (simConfigRoot["game"]) {
         const YAML::Node& gameNode = simConfigRoot["game"];
-        scene.simulationConfig.game.field = gameNode["field"].as<string>("fieldAdultSize");
         scene.simulationConfig.game.game_state_logging = gameNode["game_state_logging"].as<bool>(true);
         scene.simulationConfig.game.game_state_logging_path = gameNode["game_state_logging_path"].as<string>("game_state.log");
         scene.simulationConfig.game.game_state_logging_interval = gameNode["game_state_logging_interval"].as<float>(1.0f);
@@ -71,19 +53,11 @@ SceneParser::SceneParser(const string& yamlPath) {
         scene.simulationConfig.game.first_kickoff_team = gameNode["first_kickoff_team"].as<string>("red");
         scene.simulationConfig.game.penalty_duration = gameNode["penalty_duration"].as<int>(45);
     }
-
-    // Field configs are owned by maximus (src/app/config/fields). Resolve them from the
-    // framework tree (FRAMEWORK_PATH / PIXI_PROJECT_ROOT) so circus and maximus stay in sync,
-    // falling back to circus' own resources for standalone use.
-    const string fieldFileName = scene.simulationConfig.game.field + ".yaml";
-    filesystem::path fieldPath;
-    if (fwkRoot) {
-        filesystem::path maximusFieldPath = filesystem::path(fwkRoot) / "src" / "app" / "config" / "fields" / fieldFileName;
-        if (filesystem::exists(maximusFieldPath))
-            fieldPath = maximusFieldPath;
-    }
-    if (fieldPath.empty())
-        fieldPath = filesystem::path(PROJECT_ROOT) / "resources" / "config" / "fields" / fieldFileName;
+    // deploy.field names the field once, for circus and for the robots
+    if (!simConfigRoot["deploy"] || !simConfigRoot["deploy"]["field"])
+        throw runtime_error(simConfigPath.string() + ": missing deploy.field");
+    scene.simulationConfig.game.field = simConfigRoot["deploy"]["field"].as<string>();
+    const filesystem::path fieldPath = filesystem::path(configDir) / "fields" / (scene.simulationConfig.game.field + ".yaml");
     if (!filesystem::exists(fieldPath))
         throw runtime_error("Field config file does not exist: " + fieldPath.string());
 

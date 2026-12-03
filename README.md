@@ -26,10 +26,71 @@ pixi build [-v]
 This instructs pixi to create the environment specified in [pixi.toml](pixi.toml) and install declared host/development dependencies.
 
 ### Run
-The pixi manifest declares a task named `main` that runs the python entrypoint (see [pixi.toml](pixi.toml) tasks). Run
 ```
-pixi run main
+pixi run circus [--config <dir>] [--scene <name|path>] [--paths <file>] [--connect-mode shm|socket] [--no-images]
 ```
+- `--config`: the configuration directory (below). Default: [resources/config](resources/config), the complete example.
+- `--scene`: a scene name, looked up in `<config>/scenes/` (e.g. `1v1`), or a path to a scene file.
+- `--paths`: values of the `<name>` placeholders in `framework.yaml` volumes. Default: `resources/config/path_constants.yaml`.
+
+## Configuration directory
+
+Everything circus reads about a game comes from one directory, passed with `--config`. Circus reads no
+other path and no environment variable to find it. A robot framework keeps this directory in its own
+tree, so that the field circus builds is the very file its robots read. [resources/config](resources/config) is a complete example.
+
+```
+<config>/
+  simulation.yaml               # required
+  framework.yaml                # required to start the robot containers
+  scenes/<scene>.yaml           # the scenes --scene names
+  fields/<field>.yaml           # required: the field named by simulation.yaml
+```
+
+**simulation.yaml**
+```yaml
+deploy:                 # shared with the robot framework, which lays it over its own deploy config
+  field: fieldAdultSize # fields/fieldAdultSize.yaml: the field circus builds and the robots play on
+simulation:
+  max_simulation_time: -1   # [s], -1 = no limit
+game:                   # GameController timings: game_duration, initial/ready/set_phase_duration,
+  ...                   # kickoff/other_subphase_duration, penalty_duration [s], first_kickoff_team,
+                        # automatic_restart, game_state_logging(_path, _interval)
+```
+`deploy` may hold any other key of the framework: circus reads only `field`.
+
+**framework.yaml**: the Docker image run for every robot, and its volumes (`host:container`). A host path
+is either `<name>/...`, with `name` taken from the `--paths` file, or relative to `<config>`.
+```yaml
+image: my-robot-framework:latest
+volumes:
+  - "<framework>:/app/framework"
+  - ".:/app/framework/config"
+```
+
+**scenes/\<scene\>.yaml**: the teams (one or two) and their robots, and optional obstacles.
+```yaml
+teams:
+  red:                          # red defends the -x goal, blue the +x goal
+    number: 1                   # GameController team number
+    players:
+      - type: Booster-T1        # Booster-T1 | Booster-T2 | Booster-K1
+        number: 1               # jersey number
+        position: [-3.0, 0.0, 0.68]
+        orientation: [0.0, 0.0, 0.0]
+```
+
+**fields/\<field\>.yaml**: field dimensions [m]: `width`, `height`, `centerRadius`, `goalAreaWidth`,
+`goalAreaHeight`, `penaltyAreaWidth`, `penaltyAreaHeight`, `penaltyMarkDistance`, `goalWidth`,
+`goalHeight`, `goalDepth`, `lineWidth`, `ballRadius`.
+
+A robot whose penalty is removed is put back on its own touchline, level with its own penalty mark,
+facing the field: the robot framework can reset its localization there from the field alone.
+
+### What each robot container receives
+Environment variables: `CIRCUS_SIMULATION=1` (it runs in the simulator), `TEAM_NUMBER`, `PLAYER_NUMBER`,
+`TEAM_COLOR` (red | blue), `ROBOT_MODEL` (T1 | T2 | K1), `SPAWN_X`, `SPAWN_Y`, `SPAWN_THETA` (scene pose,
+world frame), `ROBOT_NAME`.
 
 ### Links
 - pixi configuration: [pixi.toml](pixi.toml)

@@ -60,7 +60,7 @@ class AppWindow : public QMainWindow {
         std::unique_ptr<SimulationViewport> viewport;
         std::unique_ptr<SimulationThread> sim;
 
-        std::string frameworkConfigPath_ = spqr::frameworkConfigPath;
+        std::string configDir_ = std::string(PROJECT_ROOT) + "/resources/config";  // --config, see README
         std::string pathsConfigPath_ = spqr::pathsConfigPath;
         std::string connectMode_ = "shm";
         bool publishImages_ = true;  // false with --no-images

@@ -43,8 +43,8 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
         std::string arg(argv[i]);
         if (arg == "--scene" && i + 1 < argc)
             scenePath = argv[++i];
-        else if (arg == "--framework" && i + 1 < argc)
-            frameworkConfigPath_ = argv[++i];
+        else if (arg == "--config" && i + 1 < argc)
+            configDir_ = std::filesystem::absolute(argv[++i]).string();
         else if (arg == "--paths" && i + 1 < argc)
             pathsConfigPath_ = argv[++i];
         else if (arg == "--connect-mode" && i + 1 < argc)
@@ -113,6 +113,9 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     });
 
     if (scenePath) {
+        // A scene name is looked up in <config>/scenes; anything else is a path to the scene file
+        if (!std::filesystem::exists(*scenePath))
+            scenePath = configDir_ + "/scenes/" + *scenePath + ".yaml";
         QString fileArg = QString::fromLocal8Bit(scenePath->c_str());
         loadScene(fileArg);
     }
@@ -148,7 +151,7 @@ bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void AppWindow::openScene() {
-    QString fileName = QFileDialog::getOpenFileName(this, tr("Open Scene File"), "resources/scenes/", tr("YAML Files (*.yaml)"));
+    QString fileName = QFileDialog::getOpenFileName(this, tr("Open Scene File"), QString::fromStdString(configDir_ + "/scenes/"), tr("YAML Files (*.yaml)"));
     if (!fileName.isEmpty()) {
         loadScene(fileName);
     }
@@ -182,7 +185,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
             viewportPlaceholder->hide();
         }
 
-        SceneParser parser(yaml_file.toStdString());
+        SceneParser parser(yaml_file.toStdString(), configDir_);
         std::string xmlScene = parser.buildMuJoCoXml();
 
         mujContext = std::make_unique<MujocoContext>(xmlScene);
@@ -287,7 +290,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         }
 
         std::cout << "Starting containers..." << std::endl;
-        RobotManager::instance().startContainers(frameworkConfigPath_, pathsConfigPath_, connectMode_);
+        RobotManager::instance().startContainers(configDir_ + "/framework.yaml", pathsConfigPath_, connectMode_);
 
         std::cout << "Simulation starting with " << connectMode_ << " connection mode..." << std::endl;
         std::cout << "Camera images: " << (publishImages_ ? "ENABLED" : "DISABLED (--no-images)") << std::endl;
