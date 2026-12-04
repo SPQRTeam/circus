@@ -7,7 +7,7 @@
 namespace spqr {
 
 // RoboCup Humanoid League: the official GameController (external/GameController) with its automatic
-// referee, and its operator panel. Settings: the game section of simulation.yaml.
+// referee, and its operator panel. The timings of the games are the GameController's params.
 class RoboCupHSLGameController : public Plugin {
     public:
         ~RoboCupHSLGameController() override {
@@ -15,7 +15,7 @@ class RoboCupHSLGameController : public Plugin {
         }
 
         void start(const SimulationConfig& config, MujocoContext* mujContext) override {
-            GameControllerBridge::instance().configure(config, GameConfig::load(config.settings["game"]));
+            GameControllerBridge::instance().configure(config);
             GameControllerBridge::instance().bindMujoco(mujContext);
         }
 

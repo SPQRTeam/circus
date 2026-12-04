@@ -53,11 +53,8 @@ field circus builds is the very file its robots read. [resources/config](resourc
 fieldsDir: fields       # the directory of the field files, relative to simulation.yaml
 deploy:                 # shared with the robot framework, which lays it over its own deploy config
   field: fieldAdultSize # <fieldsDir>/fieldAdultSize.yaml: the field circus builds and the robots play on
-simulation:
-  max_simulation_time: -1   # [s], -1 = no limit
-game:                   # GameController timings: game_duration, initial/ready/set_phase_duration,
-  ...                   # kickoff/other_subphase_duration, penalty_duration [s], first_kickoff_team,
-                        # automatic_restart, game_state_logging(_path, _interval)
+plugins:
+  RoboCup_HSL_GameController: true   # plugins/<name>: true runs it in the simulation
 ```
 `deploy` may hold any other key of the framework: circus reads only `field`.
 

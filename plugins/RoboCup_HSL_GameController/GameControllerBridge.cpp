@@ -54,6 +54,9 @@ constexpr size_t kTeamMessageMaxSize = 512;
 // Distance between robots placed next to each other for a penalty (as the automatic referee).
 constexpr float kPenaltyPlacementDistance = 0.5f;
 
+// [s] in Set before the referee switches to Playing (the GameController's params have no such duration)
+constexpr uint64_t kSetDuration = 10;
+
 // How much further out than its spawn position a penalized robot waits.
 constexpr float kOutsideDistance = 1.0f;
 
@@ -116,10 +119,9 @@ bool freeJointAddresses(const mjModel* model, const char* bodyName, int& qposadr
 
 }  // namespace
 
-void GameControllerBridge::configure(const SimulationConfig& config, const GameConfig& game) {
+void GameControllerBridge::configure(const SimulationConfig& config) {
     std::lock_guard<std::mutex> lock(mutex_);
     config_ = std::make_unique<SimulationConfig>(config);
-    game_ = game;
 }
 
 void GameControllerBridge::bindMujoco(MujocoContext* mujContext) {
@@ -150,7 +152,6 @@ void GameControllerBridge::createGameController() {
         std::cerr << "GameController: no teams registered, referee disabled" << std::endl;
         return;
     }
-    const std::shared_ptr<Team>& homeTeam = teams[0];
 
     std::string yaml = readFile(std::string(GC_CONFIG_DIR) + "/" + kCompetition + "/params.yaml");
     if (yaml.empty()) {
@@ -172,15 +173,13 @@ void GameControllerBridge::createGameController() {
     test.noDelay = false;
     test.penaltyShootout = false;
 
-    Side kickOffSide = game_.first_kickoff_team == homeTeam->name ? Side::home : Side::away;
-
     CompetitionParams* competitionParams = gc_competition_params_new(reinterpret_cast<const uint8_t*>(yaml.data()), yaml.size());
     if (!competitionParams) {
         std::cerr << "GameController: " << gc_last_error() << std::endl;
         return;
     }
 
-    params_ = gc_params_new(competitionParams, &home, &away, kickOffSide, SideMapping::homeDefendsLeftGoal, test);
+    params_ = gc_params_new(competitionParams, &home, &away, Side::home, SideMapping::homeDefendsLeftGoal, test);
     gc_competition_params_destroy(competitionParams);  // gc_params_new copies them
     if (!params_) {
         std::cerr << "GameController: " << gc_last_error() << std::endl;
@@ -195,6 +194,7 @@ void GameControllerBridge::createGameController() {
             incrementalPenalties_[penalty] = competition["penalties"][key]["incremental"].as<bool>(false);
         }
         hasExtraTime_ = competition["extraHalfDuration"] && !competition["extraHalfDuration"].IsNull();
+        readyDuration_ = competition["setPlays"]["kickOff"]["readyDuration"]["secs"].as<uint64_t>(readyDuration_);
 
         YAML::Node teamList = YAML::LoadFile(std::string(GC_CONFIG_DIR) + "/teams.yaml");
         for (const YAML::Node& team : teamList) {
@@ -230,8 +230,8 @@ void GameControllerBridge::createGameController() {
     AutorefereeConfig refereeConfig{};
     refereeConfig.features.bits = kRefereeFeatures;
     refereeConfig.field = dimensions;
-    refereeConfig.timeUntilSwitchToSet = game_.ready_phase_duration * 1000ull;
-    refereeConfig.timeUntilSwitchToPlaying = game_.set_phase_duration * 1000ull;
+    refereeConfig.timeUntilSwitchToSet = readyDuration_ * 1000ull;
+    refereeConfig.timeUntilSwitchToPlaying = kSetDuration * 1000ull;
     refereeConfig.penaltyPlacementDistance = kPenaltyPlacementDistance;
     refereeConfig.userptr = this;
     refereeConfig.placeBall = &GameControllerBridge::placeBall;

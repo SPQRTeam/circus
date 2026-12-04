@@ -45,14 +45,9 @@ struct FieldConfig {
         float ball_radius = 0.11f;
 };
 
-struct SimulationSettings {
-        int max_simulation_time = -1;  // -1 means no limit
-};
-
 struct SimulationConfig {
         std::string configDir;  // the --config directory (see README): simulation.yaml, framework.yaml, scenes/
         YAML::Node settings;    // the whole simulation.yaml, for the settings of the plugins
-        SimulationSettings simulation;
         std::string fieldName;  // deploy.field
         FieldConfig field;
         std::vector<std::string> plugins;  // enabled in simulation.yaml (plugins.<name>: true)

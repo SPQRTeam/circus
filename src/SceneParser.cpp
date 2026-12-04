@@ -31,12 +31,6 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
 
     YAML::Node simConfigRoot = YAML::LoadFile(simConfigPath.string());
 
-    // Load simulation settings
-    if (simConfigRoot["simulation"]) {
-        const YAML::Node& simNode = simConfigRoot["simulation"];
-        scene.simulationConfig.simulation.max_simulation_time = simNode["max_simulation_time"].as<int>(-1);
-    }
-
     // Plugins enabled for this simulation (plugins/<name>)
     for (const auto& plugin : simConfigRoot["plugins"])
         if (plugin.second.as<bool>())

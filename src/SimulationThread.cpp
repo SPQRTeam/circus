@@ -97,12 +97,6 @@ void SimulationThread::run() {
 
                     std::memset(data_->xfrc_applied, 0, model_->nbody * 6 * sizeof(mjtNum));
 
-                    if (maxSimulationTime_ > 0 && data_->time >= maxSimulationTime_) {
-                        running_ = false;
-                        emit maxSimulationTimeReached();
-                        break;
-                    }
-
                     // Camera frames only change once per GUI-thread render cycle, so only
                     // publish them on the last substep of each control step rather than
                     // re-copying them on every one of the kControlDecimation substeps.
@@ -150,10 +144,6 @@ void SimulationThread::play() {
 
 bool SimulationThread::isPaused() {
     return paused_;
-}
-
-void SimulationThread::setMaxSimulationTime(int maxTime) {
-    maxSimulationTime_ = maxTime;
 }
 
 void SimulationThread::setPublishImages(bool enabled) {

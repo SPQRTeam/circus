@@ -27,12 +27,10 @@ class SimulationThread : public QThread {
         void pause();
         void play();
         bool isPaused();
-        void setMaxSimulationTime(int maxTime);
         void setPublishImages(bool enabled);
 
     signals:
         void stepCompleted();
-        void maxSimulationTimeReached();
         void allRobotsReadySignal();
 
     private:
@@ -42,7 +40,6 @@ class SimulationThread : public QThread {
         const std::vector<std::unique_ptr<Plugin>>& plugins_;
         std::atomic<bool> running_;
         std::atomic<bool> paused_;
-        int maxSimulationTime_ = -1;  // -1 means no limit
         std::atomic<bool> publishImagesEnabled_{true};
 
         static constexpr int kControlDecimation = 10;

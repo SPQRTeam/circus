@@ -251,9 +251,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         toolBar->raise();
 
         sim = std::make_unique<SimulationThread>(*mujContext, plugins);
-        sim->setMaxSimulationTime(parser.getSceneInfo().simulationConfig.simulation.max_simulation_time);
         sim->setPublishImages(publishImages_);
-        connect(sim.get(), &SimulationThread::maxSimulationTimeReached, this, &AppWindow::close);
 
         connect(
             sim.get(), &SimulationThread::allRobotsReadySignal, this,

@@ -24,45 +24,6 @@
 
 namespace spqr {
 
-// Settings of the games, from the game section of simulation.yaml.
-struct GameConfig {
-        bool game_state_logging = true;
-        std::string game_state_logging_path = "game_state.log";
-        float game_state_logging_interval = 1.0f;
-        int game_duration = 600;
-        bool automatic_restart = true;
-        int initial_phase_duration = 30;
-        int ready_phase_duration = 45;
-        int set_phase_duration = 10;
-        int kickoff_subphase_duration = 10;
-        int other_subphase_duration = 30;
-        std::string first_kickoff_team = "red";
-        int penalty_duration = 45;
-
-        /**
-         * @brief Reads the settings, keeping the defaults for those missing.
-         * @param node The game section of simulation.yaml (may be undefined).
-         */
-        static GameConfig load(const YAML::Node& node) {
-            GameConfig c;
-            if (!node)
-                return c;
-            c.game_state_logging = node["game_state_logging"].as<bool>(c.game_state_logging);
-            c.game_state_logging_path = node["game_state_logging_path"].as<std::string>(c.game_state_logging_path);
-            c.game_state_logging_interval = node["game_state_logging_interval"].as<float>(c.game_state_logging_interval);
-            c.game_duration = node["game_duration"].as<int>(c.game_duration);
-            c.automatic_restart = node["automatic_restart"].as<bool>(c.automatic_restart);
-            c.initial_phase_duration = node["initial_phase_duration"].as<int>(c.initial_phase_duration);
-            c.ready_phase_duration = node["ready_phase_duration"].as<int>(c.ready_phase_duration);
-            c.set_phase_duration = node["set_phase_duration"].as<int>(c.set_phase_duration);
-            c.kickoff_subphase_duration = node["kickoff_subphase_duration"].as<int>(c.kickoff_subphase_duration);
-            c.other_subphase_duration = node["other_subphase_duration"].as<int>(c.other_subphase_duration);
-            c.first_kickoff_team = node["first_kickoff_team"].as<std::string>(c.first_kickoff_team);
-            c.penalty_duration = node["penalty_duration"].as<int>(c.penalty_duration);
-            return c;
-        }
-};
-
 // Describes an action applied by the user. The C API does not expose the undo history nor the
 // penalty counters, so the bridge keeps them the same way the core does: every user action
 // except Stop/Resume Play is recorded, and undoing n states drops the last n entries.
@@ -89,7 +50,7 @@ class GameControllerBridge {
         }
 
         // Stores the field and timing configuration used when the GameController is created.
-        void configure(const SimulationConfig& config, const GameConfig& game);
+        void configure(const SimulationConfig& config);
 
         // Creates the GameController for the teams currently registered in TeamManager.
         void bindMujoco(MujocoContext* mujContext);
@@ -180,7 +141,6 @@ class GameControllerBridge {
         std::mutex mutex_;
         MujocoContext* mujContext_ = nullptr;
         std::unique_ptr<SimulationConfig> config_;
-        GameConfig game_;
 
         RoboCup::Params* params_ = nullptr;
         RoboCup::GameController* gameController_ = nullptr;
@@ -209,6 +169,7 @@ class GameControllerBridge {
         // Loaded from the competition params and the team list of the GameController.
         std::map<uint8_t, bool> incrementalPenalties_;
         bool hasExtraTime_ = false;
+        uint64_t readyDuration_ = 45;  // [s] in Ready before Set: setPlays.kickOff.readyDuration of the params
         std::array<std::string, 2> teamNames_;
 
         // Addresses (host byte order) of the simulated robots on the Docker network.
