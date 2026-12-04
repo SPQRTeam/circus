@@ -47,7 +47,7 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
         mapNode = visualNode.append_child("map");
     }
     // The size of the scene is that of the field with its border, not the one MuJoCo computes from
-    // its geoms: the shadows of the sun and the depth range scale with it.
+    // its geoms: the depth range scales with it.
     const float extent = std::hypot(fieldConfig.width / 2.0f + kBorder, fieldConfig.height / 2.0f + kBorder);
     pugi::xml_node statisticNode = mujocoNode.append_child("statistic");
     statisticNode.append_attribute("extent") = extent;
@@ -55,7 +55,6 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
     // Near and far planes, as fractions of the extent: 2 cm to 100 m. A closer near plane wastes the
     // precision of the depth buffer (flickering between the grass, its overlay and the lines) and of
     // the depth frames of the robots.
-    mapNode.append_attribute("shadowclip") = "1.5";  // the shadow box covers the whole field also seen at a slant
     mapNode.append_attribute("znear") = 0.02f / extent;
     mapNode.append_attribute("zfar") = 100.0f / extent;
 

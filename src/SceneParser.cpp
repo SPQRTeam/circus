@@ -208,10 +208,9 @@ string SceneParser::buildMuJoCoXml() {
 
     xml_node visual = mujoco.append_child("visual");
     // The headlight follows the camera, so its diffuse part (the shading changes as the camera,
-    // also that of a robot, moves) is kept faint. It carries the ambient light, slightly cool (the
-    // sky): ambient light has no direction, and here, unlike in the sun, the shadows do not remove it.
+    // also that of a robot, moves) is kept faint. It carries the ambient light, slightly cool (the sky).
     xml_node headlight = visual.append_child("headlight");
-    headlight.append_attribute("ambient") = "0.42 0.43 0.46";
+    headlight.append_attribute("ambient") = "0.44 0.45 0.48";
     headlight.append_attribute("diffuse") = "0.1 0.1 0.1";
     headlight.append_attribute("specular") = "0 0 0";
 
@@ -233,27 +232,17 @@ string SceneParser::buildMuJoCoXml() {
     xml_node actuator = mujoco.append_child("actuator");
     xml_node sensor = mujoco.append_child("sensor");
 
-    // Key light: a slanted, slightly warm sun that casts the shadows. A shadow removes all its light,
-    // so the ambient light is in the headlight: the shadows get about 65% of the light in the sun.
-    // The total stays below 1, or light materials (the T2 is almost white) saturate to a flat white.
+    // A single light straight above the field, without shadows: they cost a render of the scene
+    // from the light for every view, robot cameras included. The total stays below 1, or light
+    // materials (the T2 is almost white) saturate to a flat white.
     xml_node light = worldbody.append_child("light");
-    light.append_attribute("ambient") = "0 0 0";
-    light.append_attribute("diffuse") = "0.46 0.44 0.40";
-    light.append_attribute("specular") = "0.15 0.15 0.15";
-    // On the line through the centre of the field: the shadows are computed in a box around it
-    light.append_attribute("pos") = "-15 -22.5 50";
-    light.append_attribute("dir") = "0.3 0.45 -1";
+    light.append_attribute("pos") = "0 0 30";
+    light.append_attribute("dir") = "0 0 -1";
     light.append_attribute("directional") = "true";
-    light.append_attribute("castshadow") = "true";
-
-    // Fill light: faint and cool, from the other side, so that the sides away from the sun are not flat
-    xml_node fill = worldbody.append_child("light");
-    fill.append_attribute("diffuse") = "0.18 0.2 0.24";
-    fill.append_attribute("specular") = "0 0 0";
-    fill.append_attribute("pos") = "0 0 50";
-    fill.append_attribute("dir") = "-0.4 -0.3 -1";
-    fill.append_attribute("directional") = "true";
-    fill.append_attribute("castshadow") = "false";
+    light.append_attribute("castshadow") = "false";
+    light.append_attribute("ambient") = "0 0 0";
+    light.append_attribute("diffuse") = "0.38 0.37 0.35";
+    light.append_attribute("specular") = "0.1 0.1 0.1";
 
     // Add obstacles to the scene
     addObstaclesToMuJoCo(worldbody);
