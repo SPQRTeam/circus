@@ -149,12 +149,15 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
             mjv_initPerturb(model, data, scene, &pert);
 
             // Held still, whatever its motors do (a robot keeps walking), and lifted a little above the
-            // height it spawned at (a robot: the one it stands at), so that its feet clear the field; it
-            // falls back down when released
-            constexpr mjtNum kLift = 0.10;
+            // height it rests at: a robot the one it spawned at, standing, the ball its radius (it spawns in
+            // the air). It falls back down when released.
+            constexpr mjtNum kRobotLift = 0.10, kBallLift = 0.01;
+            const bool ball = selectedRobot == mj_name2id(model, mjOBJ_BODY, "ball");
             mujoco.held.body = selectedRobot;
             mujoco.held.qpos.assign(data->qpos, data->qpos + model->nq);
-            dragPlaneZ = model->body_pos[selectedRobot * 3 + 2] + kLift;
+            // The ball is a sphere mesh: the half height of its bounding box is its radius
+            const mjtNum rest = ball ? model->geom_aabb[6 * model->body_geomadr[selectedRobot] + 5] : model->body_pos[selectedRobot * 3 + 2];
+            dragPlaneZ = rest + (ball ? kBallLift : kRobotLift);
             pert.refpos[2] = dragPlaneZ;
             applyPerturbation();
 
