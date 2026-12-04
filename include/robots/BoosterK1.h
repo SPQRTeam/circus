@@ -64,7 +64,7 @@ class BoosterK1 : public Robot {
             pose = new Pose(mujCtx->model, mujCtx->data, (name + "_position").c_str(), (name + "_orientation").c_str());
             imu = new Imu(mujCtx->model, mujCtx->data, (name + "_linear-acceleration").c_str(), (name + "_angular-velocity").c_str());
             joints = new Joints(mujCtx->model, mujCtx->data, joint_map);
-            camera = new Camera(mujCtx, name + "_rgb_cam");
+            camera = new Camera(mujCtx, name + "_rgb_cam", "rgb8", "16UC1");
         }
 
         void receiveMessageSocket(const std::map<std::string, msgpack::object>& message) override {

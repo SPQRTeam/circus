@@ -119,10 +119,10 @@ class BoosterT1 : public Robot {
         void bindMujoco(MujocoContext* mujCtx, std::string connectMode_) override {
             mujData_ = mujCtx->data;
             pose = new Pose(mujCtx->model, mujCtx->data, (name + "_position").c_str(), (name + "_orientation").c_str());
-            // The head pose is that of the head link (after the pitch joint), as on the real robot:
-            // maximus adds the camera-to-head extrinsics on top of it.
-            headPose = new GroundRelativePosition(mujCtx->model, mujCtx->data, (name + "_H2").c_str(),
-                                                  GroundRelativePosition::TargetType::Body, pose);
+            // The head pose is the one booster-motion publishes on the real robot: a fixed point of the
+            // head link H2 (head_pose_site in the model). maximus adds the camera-to-head extrinsics on top of it.
+            headPose = new GroundRelativePosition(mujCtx->model, mujCtx->data, (name + "_head_pose_site").c_str(),
+                                                  GroundRelativePosition::TargetType::Site, pose);
             imu = new Imu(mujCtx->model, mujCtx->data, (name + "_linear-acceleration").c_str(), (name + "_angular-velocity").c_str());
             joints = new Joints(mujCtx->model, mujCtx->data, joint_map);
 
@@ -150,19 +150,18 @@ class BoosterT1 : public Robot {
                                   {JointValue::ANKLE_RIGHT_PITCH, 0},
                                   {JointValue::ANKLE_RIGHT_ROLL, 0}});
 
-            camera = new Camera(mujCtx, name + "_rgb_cam");  // depth from the same view, aligned to RGB
+            // As the RealSense D455 of the real T1: rgb8 colour and depth in millimetres, aligned to it
+            camera = new Camera(mujCtx, name + "_rgb_cam", "rgb8", "16UC1");
             rgbCameraInfo = new CameraInfo(mujCtx->model, (name + "_rgb_cam").c_str());
             // Create Oracle with the pose and all robots
             oracle = new Oracle(mujCtx->model, mujCtx->data, name, pose);
 
             if (connectMode_ == "shm") {
-                const uint32_t width = static_cast<uint32_t>(camera->getWidth());
-                const uint32_t height = static_cast<uint32_t>(camera->getHeight());
                 imageBuffer_.resize(camera->framesBytes());
 
                 // Configuration of shm channels
                 image_writer_.configure(image_shm_path, imageBuffer_.size(),
-                                        BoosterT1ImageMeta{kBoosterT1ImageSchemaId, ImageMeta{width, height, 3}, ImageMeta{width, height, 2}});
+                                        BoosterT1ImageMeta{kBoosterT1ImageSchemaId, camera->rgbMeta(), camera->depthMeta()});
                 state_writer_.configure(send_shm_path, sizeof(BoosterT1SharedState), BoosterT1StateMeta{});
                 command_reader_.configure(receive_shm_path);
             }

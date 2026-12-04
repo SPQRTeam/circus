@@ -37,7 +37,9 @@
                     <body name="head_rgb_link" pos="0.08684 0.0349 0.08245" quat="0.626806 0.327283 -0.327283 -0.626806">
                         <!-- Cameras and sites sit at the link origin, so they inherit its pose. -->
                         <site name="head_rgb_cam_site" size="0.008" rgba="0.1 0.8 0.1 1" />
-                        <camera name="rgb_cam" fovy="57.96" resolution="1280 720" />
+                        <!-- RDK X5 of the real T2: the intrinsics of its rectified 544x448 images (camera_info on the
+                             robot). principalpixel is (w/2 - cx, cy - h/2): see CameraInfo. -->
+                        <camera name="rgb_cam" resolution="544 448" sensorsize="544 448" focalpixel="208.712936 208.883377" principalpixel="0 0" />
                         <site name="head_depth_cam_site" size="0.008" rgba="0.1 0.8 0.1 1" />
                         <camera name="depth_cam" fovy="57.96" resolution="1280 720" />
                     </body>
