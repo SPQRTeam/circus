@@ -155,8 +155,9 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
             const bool ball = selectedRobot == mj_name2id(model, mjOBJ_BODY, "ball");
             mujoco.held.body = selectedRobot;
             mujoco.held.qpos.assign(data->qpos, data->qpos + model->nq);
-            // The ball is a sphere mesh: the half height of its bounding box is its radius
-            const mjtNum rest = ball ? model->geom_aabb[6 * model->body_geomadr[selectedRobot] + 5] : model->body_pos[selectedRobot * 3 + 2];
+            // The ball rests on its collision sphere: its radius
+            const int ballGeom = mj_name2id(model, mjOBJ_GEOM, "ball_geom");
+            const mjtNum rest = ball ? model->geom_size[3 * ballGeom] : model->body_pos[selectedRobot * 3 + 2];
             dragPlaneZ = rest + (ball ? kBallLift : kRobotLift);
             pert.refpos[2] = dragPlaneZ;
             applyPerturbation();

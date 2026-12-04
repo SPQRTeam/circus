@@ -336,10 +336,14 @@ void FieldGenerator::addBall(pugi::xml_node& assetNode, pugi::xml_node& worldbod
     // White, so that the texture keeps its own colors (rgba multiplies it).
     ballMat.append_attribute("rgba") = "1 1 1 1";
 
+    // The mesh, modelled with a mean radius of kMeshRadius, scaled to the ball's
+    constexpr float kMeshRadius = 0.1123f;
     pugi::xml_node ballMesh = assetNode.append_child("mesh");
     ballMesh.append_attribute("name") = "ball_mesh";
     std::string ballMeshPath = std::string(PROJECT_ROOT) + "/resources/meshes/ball/ball.obj";
     ballMesh.append_attribute("file") = ballMeshPath.c_str();
+    const std::string meshScale = std::to_string(ballRadius / kMeshRadius);
+    ballMesh.append_attribute("scale") = (meshScale + " " + meshScale + " " + meshScale).c_str();
 
     // Add ball body
     pugi::xml_node ballBody = worldbodyNode.append_child("body");
@@ -365,14 +369,24 @@ void FieldGenerator::addBall(pugi::xml_node& assetNode, pugi::xml_node& worldbod
     inertial.append_attribute("diaginertia") = inertiaStream.str().c_str();
     inertial.append_attribute("pos") = "0 0 0";
 
-    // Add mesh geom (instead of sphere for proper UV mapping)
+    // It collides as a true sphere of the configured radius, round and cheap; the textured mesh is only
+    // drawn (the sphere is in group 3, hidden like the robots' collision geoms)
     pugi::xml_node ballGeom = ballBody.append_child("geom");
     ballGeom.append_attribute("name") = "ball_geom";
-    ballGeom.append_attribute("type") = "mesh";
-    ballGeom.append_attribute("mesh") = "ball_mesh";
-    ballGeom.append_attribute("material") = "ball_mat";
+    ballGeom.append_attribute("type") = "sphere";
+    ballGeom.append_attribute("size") = std::to_string(ballRadius).c_str();
+    ballGeom.append_attribute("group") = "3";
     ballGeom.append_attribute("condim") = "6";
     ballGeom.append_attribute("friction") = "0.8 0.005 0.0005";  // sliding, torsional, rolling
+
+    pugi::xml_node ballVisual = ballBody.append_child("geom");
+    ballVisual.append_attribute("name") = "ball_visual";
+    ballVisual.append_attribute("type") = "mesh";
+    ballVisual.append_attribute("mesh") = "ball_mesh";
+    ballVisual.append_attribute("material") = "ball_mat";
+    ballVisual.append_attribute("contype") = "0";
+    ballVisual.append_attribute("conaffinity") = "0";
+    ballVisual.append_attribute("density") = "0";
 }
 
 }  // namespace spqr
