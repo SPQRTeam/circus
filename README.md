@@ -30,7 +30,7 @@ This instructs pixi to create the environment specified in [pixi.toml](pixi.toml
 pixi run circus [--config <dir>] [--scene <name|path>] [--paths <file>] [--connect-mode shm|socket] [--no-images]
 ```
 - `--config`: the configuration directory (below). Default: [resources/config](resources/config), the complete example.
-- `--scene`: a scene name, looked up in `<config>/scenes/` (e.g. `1v1`), or a path to a scene file.
+- `--scene`: a scene name, looked up in `<config>/scenes/` (e.g. `1v0_T1`), or a path to a scene file.
 - `--paths`: values of the `<name>` placeholders in `framework.yaml` volumes. Default: `resources/config/path_constants.yaml`.
 
 ## Configuration directory

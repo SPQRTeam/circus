@@ -47,7 +47,7 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
         mapNode = visualNode.append_child("map");
     }
     // The size of the scene is that of the field with its border, not the one MuJoCo computes from
-    // the floor plane (tens of metres): the shadows of the sun and the depth range scale with it.
+    // its geoms: the shadows of the sun and the depth range scale with it.
     const float extent = std::hypot(fieldConfig.width / 2.0f + kBorder, fieldConfig.height / 2.0f + kBorder);
     pugi::xml_node statisticNode = mujocoNode.append_child("statistic");
     statisticNode.append_attribute("extent") = extent;
@@ -55,7 +55,7 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
     // Near and far planes, as fractions of the extent: 2 cm to 100 m. A closer near plane wastes the
     // precision of the depth buffer (flickering between the grass, its overlay and the lines) and of
     // the depth frames of the robots.
-    mapNode.append_attribute("shadowclip") = "1.0";
+    mapNode.append_attribute("shadowclip") = "1.5";  // the shadow box covers the whole field also seen at a slant
     mapNode.append_attribute("znear") = 0.02f / extent;
     mapNode.append_attribute("zfar") = 100.0f / extent;
 
@@ -72,22 +72,6 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
 }
 
 void FieldGenerator::addFieldAssets(pugi::xml_node& assetNode, const FieldConfig& fieldConfig, const std::string& meshDir) {
-    // Floor around the field: gray tiles of 1 m
-    pugi::xml_node floorTex = assetNode.append_child("texture");
-    floorTex.append_attribute("name") = "floor_tex";
-    floorTex.append_attribute("type") = "2d";
-    floorTex.append_attribute("builtin") = "checker";
-    floorTex.append_attribute("rgb1") = "0.36 0.37 0.39";
-    floorTex.append_attribute("rgb2") = "0.33 0.34 0.36";
-    floorTex.append_attribute("width") = "512";
-    floorTex.append_attribute("height") = "512";
-
-    pugi::xml_node floorMat = assetNode.append_child("material");
-    floorMat.append_attribute("name") = "floor_mat";
-    floorMat.append_attribute("texture") = "floor_tex";
-    floorMat.append_attribute("texrepeat") = "50 50";
-    floorMat.append_attribute("specular") = "0.1";
-    floorMat.append_attribute("reflectance") = "0.0";
 
     // Grass and paint of the lines: a fine grain (1024 px for 0.75 m, so sharp also from the cameras
     // of the robots), tiled over the field, faint on the grass and fainter on the paint.
@@ -165,15 +149,6 @@ std::string FieldGenerator::grainTexture(const std::string& name, const QColor& 
 }
 
 void FieldGenerator::addFieldGeometries(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig) {
-    // Floor around the field, visual only (the ground plane collides everywhere: planes are infinite)
-    pugi::xml_node floor = worldbodyNode.append_child("geom");
-    floor.append_attribute("name") = "floor";
-    floor.append_attribute("type") = "plane";
-    floor.append_attribute("size") = "50 50 0.1";
-    floor.append_attribute("material") = "floor_mat";
-    floor.append_attribute("pos") = "0 0 -0.01";
-    floor.append_attribute("contype") = "0";
-    floor.append_attribute("conaffinity") = "0";
 
     // The field with its border
     pugi::xml_node ground = worldbodyNode.append_child("geom");
@@ -227,8 +202,9 @@ void FieldGenerator::addLines(pugi::xml_node& worldbodyNode, const FieldConfig& 
                           field.center_radius * std::sin(a2)});
     }
 
-    // Flat boxes 3 mm high on the grass: visual only, the ball rolls on the ground plane
-    constexpr float halfHeight = 0.0015f;
+    // Flat rectangles (finite planes) 2 mm above the grass, enough for the depth buffer to tell them
+    // apart: no sides to see. Visual only, the ball rolls on the ground plane.
+    constexpr float lift = 0.002f;
     for (size_t i = 0; i < pieces.size(); ++i) {
         const auto [x1, y1, x2, y2] = pieces[i];
         const bool chord = i >= pieces.size() - chords;
@@ -236,10 +212,10 @@ void FieldGenerator::addLines(pugi::xml_node& worldbodyNode, const FieldConfig& 
         const float halfPiece = std::hypot(x2 - x1, y2 - y1) / 2.0f + (chord ? 0.002f : line / 2.0f);
         pugi::xml_node geom = worldbodyNode.append_child("geom");
         geom.append_attribute("name") = ("field_line_" + std::to_string(i)).c_str();
-        geom.append_attribute("type") = "box";
+        geom.append_attribute("type") = "plane";
         std::ostringstream pos, halfSize, euler;
-        pos << (x1 + x2) / 2.0f << " " << (y1 + y2) / 2.0f << " " << 0.001f + halfHeight;
-        halfSize << halfPiece << " " << line / 2.0f << " " << halfHeight;
+        pos << (x1 + x2) / 2.0f << " " << (y1 + y2) / 2.0f << " " << 0.001f + lift;
+        halfSize << halfPiece << " " << line / 2.0f << " " << line;  // the third is the spacing of the rendering grid
         euler << "0 0 " << std::atan2(y2 - y1, x2 - x1);
         geom.append_attribute("pos") = pos.str().c_str();
         geom.append_attribute("size") = halfSize.str().c_str();

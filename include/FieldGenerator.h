@@ -29,10 +29,10 @@ class FieldGenerator {
         static void appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const FieldConfig& fieldConfig, const std::string& meshDir);
 
     private:
-        static constexpr float kBorder = 1.0f;  // [m] grass around the lines
+        static constexpr float kBorder = 1.0f;  // [m] grass around the lines: the scene ends there
 
         /**
-         * Add field assets (floor and field materials) to the asset node
+         * Add field assets (grass and paint materials) to the asset node
          */
         static void addFieldAssets(pugi::xml_node& assetNode, const FieldConfig& fieldConfig, const std::string& meshDir);
 
@@ -48,12 +48,12 @@ class FieldGenerator {
         static std::string grainTexture(const std::string& name, const QColor& color, float contrast);
 
         /**
-         * Add the lines and marks of the field as flat boxes with the paint material
+         * Add the lines and marks of the field as flat rectangles with the paint material
          */
         static void addLines(pugi::xml_node& worldbodyNode, const FieldConfig& field);
 
         /**
-         * Add field geometries (floor, ground, lines, goals) to the worldbody node
+         * Add field geometries (ground, lines, goals) to the worldbody node
          */
         static void addFieldGeometries(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig);
 

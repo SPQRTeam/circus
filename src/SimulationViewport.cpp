@@ -7,6 +7,7 @@
 
 #include <QSurfaceFormat>
 #include <algorithm>
+#include <cmath>
 
 #include "RobotManager.h"
 #include "sensors/Camera.h"
@@ -24,13 +25,32 @@ SimulationViewport::SimulationViewport(MujocoContext& mujContext)
     timer->start(16);
     mjv_defaultPerturb(&pert);
 
-    // The whole field, from behind a touchline
-    cam->distance = 17.f;
+    // From behind a touchline, looking at the centre; the distance is set by fitField
     cam->azimuth = 90.f;
     cam->elevation = -40.f;
     cam->lookat[0] = 0.f;
-    cam->lookat[1] = -0.5f;
+    cam->lookat[1] = 0.f;
     cam->lookat[2] = 0.f;
+}
+
+void SimulationViewport::fitField() {
+    // Half sizes of the field (the largest of the planes)
+    mjtNum halfX = 0.0, halfY = 0.0;
+    for (int i = 0; i < model->ngeom; ++i)
+        if (model->geom_type[i] == mjGEOM_PLANE && model->geom_bodyid[i] == 0 && model->geom_size[3 * i] > halfX) {
+            halfX = model->geom_size[3 * i];
+            halfY = model->geom_size[3 * i + 1];
+        }
+    if (halfX <= 0.0 || height == 0)
+        return;
+    // The near edge must fit the width of the view; the depth of the field, seen at the
+    // elevation of the camera, its height.
+    const mjtNum tanHalfFovY = std::tan(model->vis.global.fovy * M_PI / 360.0);
+    const mjtNum tanHalfFovX = tanHalfFovY * width / height;
+    const mjtNum elevation = std::abs(cam->elevation) * M_PI / 180.0;
+    const mjtNum forWidth = halfX / tanHalfFovX + halfY * std::cos(elevation);
+    const mjtNum forHeight = halfY * std::sin(elevation) / tanHalfFovY + halfY * std::cos(elevation);
+    cam->distance = 1.02 * std::max(forWidth, forHeight);
 }
 
 void SimulationViewport::initializeGL() {
@@ -49,6 +69,8 @@ void SimulationViewport::resizeGL(int w, int h) {
     logicalHeight = h;
     width = int(w * frameBufferFactor);
     height = int(h * frameBufferFactor);
+    if (!cameraMoved)
+        fitField();  // until the user moves the camera, the whole field stays in view
 }
 
 void SimulationViewport::paintGL() {
@@ -88,7 +110,9 @@ void SimulationViewport::renderCameras() {
 }
 
 void SimulationViewport::wheelEvent(QWheelEvent* event) {
-    mjv_moveCamera(model, mjMOUSE_ZOOM, 0, 0.0005 * event->angleDelta().y(), scene, cam);
+    // Each notch (120) brings the camera 15% closer, or takes it 15% farther
+    cameraMoved = true;
+    cam->distance = std::clamp(cam->distance * std::pow(0.85, event->angleDelta().y() / 120.0), 0.3, 100.0);
 }
 
 void SimulationViewport::mousePressEvent(QMouseEvent* event) {
@@ -128,15 +152,30 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
                 }
             }
         } else {
-            if (event->modifiers() & Qt::ShiftModifier) {
-                mouseAction = mjMOUSE_ROTATE_V;
-            } else {
-                mouseAction = mjMOUSE_MOVE_H;
-            }
+            // On the field or the sky: turn around the view, or (shift) pan it
+            mouseAction = event->modifiers() & Qt::ShiftModifier ? mjMOUSE_MOVE_H : mjMOUSE_ROTATE_V;
         }
-    } else if (event->button() == Qt::MiddleButton) {
-        mouseAction = mjMOUSE_ROTATE_V;
+    } else if (event->button() == Qt::RightButton || event->button() == Qt::MiddleButton) {
+        mouseAction = mjMOUSE_MOVE_H;
     }
+}
+
+void SimulationViewport::moveCamera(const QPointF& position) {
+    cameraMoved = true;
+    if (mouseAction == mjMOUSE_MOVE_H) {
+        // Pan: the point of the ground under the cursor stays under it
+        mjtNum before[3], after[3];
+        if (screenToWorldPlane(lastMousePosition.x() / logicalWidth, 1.0 - lastMousePosition.y() / logicalHeight, 0.0, before) &&
+            screenToWorldPlane(position.x() / logicalWidth, 1.0 - position.y() / logicalHeight, 0.0, after)) {
+            cam->lookat[0] += before[0] - after[0];
+            cam->lookat[1] += before[1] - after[1];
+        }
+        return;
+    }
+    // Turn: a drag across the height of the view is half a turn; the camera stays above the ground
+    const QPointF delta = position - lastMousePosition;
+    cam->azimuth -= 180.0 * delta.x() / logicalHeight;
+    cam->elevation = std::clamp(cam->elevation - 180.0 * delta.y() / logicalHeight, -89.0, -2.0);
 }
 
 void SimulationViewport::mouseReleaseEvent(QMouseEvent* event) {
@@ -199,7 +238,7 @@ void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
             applyPerturbation();
         }
     } else {
-        mjv_moveCamera(model, mouseAction, 0.003 * delta.x(), 0.003 * delta.y(), scene, cam);
+        moveCamera(event->position());
     }
 
     lastMousePosition = event->position();

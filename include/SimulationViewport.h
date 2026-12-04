@@ -40,6 +40,16 @@ class SimulationViewport : public QOpenGLWindow {
         /// Renders every robot camera offscreen, if the simulation asked for new frames. Needs the GL context current.
         void renderCameras();
 
+        /// Sets the distance of the camera so that the whole field is in view.
+        void fitField();
+
+        /**
+         * Moves the view with the current mouse action, from lastMousePosition to position:
+         * mjMOUSE_MOVE_H pans it along the ground, any other turns it around its centre.
+         * @param position Position of the mouse, in logical pixels
+         */
+        void moveCamera(const QPointF& position);
+
         /// Ends the drag of a body, if any: the next mouse move acts on the view again.
         void releasePerturbation();
 
@@ -47,6 +57,7 @@ class SimulationViewport : public QOpenGLWindow {
         void applyPerturbation();
 
         bool camerasEnabled_ = true;
+        bool cameraMoved = false;  // by the user: the view is not fitted to the field anymore
         QPointF lastMousePosition;
         mjtMouse mouseAction = mjMOUSE_NONE;
 
@@ -69,7 +80,7 @@ class SimulationViewport : public QOpenGLWindow {
          *
          * @param relx The relative x-coordinate within the viewport (0.0 to 1.0).
          * @param rely The relative y-coordinate within the viewport (0.0 to 1.0).
-         * @return The index of the selected body, or -1 if no body is selected.
+         * @return The index of the selected body (0 for the field), or -1 if no body is selected.
          */
         int selectBody(float relx, float rely) const;
         int findBodyRoot(int bodyId) const;

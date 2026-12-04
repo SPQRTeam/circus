@@ -34,7 +34,9 @@
                     <geom class="visual" material="black" mesh="Booster-T1_H2"/>
                     <geom size="0.08" pos="0.01 0 0.11" class="collision" name="head"/>
 
-                    <body name="head_realsense_rgb_link" pos="0.063961 -0.0115 0.108406" quat="0.533660 0.463904 -0.463904 -0.533660">
+                    <body name="head_realsense_rgb_link" pos="0.063961 -0.0115 0.108406" quat="0.5 0.5 -0.5 -0.5">
+                        <!-- Looking straight ahead along the head x axis (the T1 camera is not tilted): the quaternion
+                             only turns the head axes into those of a MuJoCo camera (looking along -z, y up). -->
                         <!-- Cameras and sites sit at the link origin, so they inherit its pose. -->
                         <!-- RGB Camera -->
 
