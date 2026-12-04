@@ -197,11 +197,12 @@ string SceneParser::buildMuJoCoXml() {
     FieldGenerator::appendFieldToMuJoCo(mujoco, scene.simulationConfig.field, meshDir);
 
     xml_node visual = mujoco.append_child("visual");
-    // Lighting: neutral, the one the robot colours are matched to (the T2's against its reference
-    // model). The headlight follows the camera; it is kept dim so that it only lifts the sides in shade.
+    // Lighting: neutral, the one the robot colours are matched to (the T2's against the renders of its
+    // reference model). The headlight follows the camera: lighting the meshes from the viewer, it
+    // shades them towards their outline, which gives them their volume.
     xml_node headlight = visual.append_child("headlight");
-    headlight.append_attribute("ambient") = "0.15 0.15 0.15";
-    headlight.append_attribute("diffuse") = "0.3 0.3 0.3";
+    headlight.append_attribute("ambient") = "0.12 0.12 0.12";
+    headlight.append_attribute("diffuse") = "0.6 0.6 0.6";
     headlight.append_attribute("specular") = "0 0 0";
 
     for (const string& robotType : robotTypes)
@@ -222,16 +223,16 @@ string SceneParser::buildMuJoCoXml() {
     xml_node actuator = mujoco.append_child("actuator");
     xml_node sensor = mujoco.append_child("sensor");
 
-    // A single light straight above the field, without shadows: they cost a render of the scene
-    // from the light for every view, robot cameras included.
+    // A single sun, a little slanted so that the sides of the robots are not all alike, without
+    // shadows: they cost a render of the scene from the light for every view, robot cameras included.
     xml_node light = worldbody.append_child("light");
     light.append_attribute("pos") = "0 0 30";
-    light.append_attribute("dir") = "0 0 -1";
+    light.append_attribute("dir") = "0.25 0.15 -1";
     light.append_attribute("directional") = "true";
     light.append_attribute("castshadow") = "false";
-    light.append_attribute("ambient") = "0.3 0.3 0.3";
-    light.append_attribute("diffuse") = "0.6 0.6 0.6";
-    light.append_attribute("specular") = "0.1 0.1 0.1";
+    light.append_attribute("ambient") = "0.28 0.28 0.28";
+    light.append_attribute("diffuse") = "0.7 0.7 0.7";
+    light.append_attribute("specular") = "0.2 0.2 0.2";
 
     // Add obstacles to the scene
     addObstaclesToMuJoCo(worldbody);

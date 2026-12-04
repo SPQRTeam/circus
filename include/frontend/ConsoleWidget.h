@@ -50,6 +50,7 @@ class ConsoleWidget : public QWidget {
             QLabel* commands = new QLabel(commandList(), this);
             commands->setObjectName("consoleCommands");
             commands->setTextFormat(Qt::RichText);
+            commands->setWordWrap(true);  // the label takes the width of the panel, not that of its text
             layout->addWidget(commands);
 
             output_ = new QPlainTextEdit(this);
@@ -66,11 +67,11 @@ class ConsoleWidget : public QWidget {
         }
 
     private:
-        // The commands with their usage and what they do (CommandConsole: "<what it does>: <usage>")
+        // What each command does and its usage (CommandConsole: "<what it does>: <usage>")
         static QString commandList() {
             auto row = [](const QString& usage, const QString& what) {
-                return "<tr><td style='padding: 2px 14px 2px 0; font-family: monospace; color: #e6e6e6;'>" + usage.toHtmlEscaped() +
-                       "</td><td style='padding: 2px 0; color: #8a8d93;'>" + what.toHtmlEscaped() + "</td></tr>";
+                return "<tr><td style='padding: 2px 14px 2px 0; color: #8a8d93; white-space: nowrap;'>" + what.toHtmlEscaped() +
+                       "</td><td style='padding: 2px 0; font-family: monospace; color: #e6e6e6;'>" + usage.toHtmlEscaped() + "</td></tr>";
             };
             QString rows;
             for (const auto& [name, description] : CommandConsole::instance().availableCommands()) {
@@ -78,7 +79,7 @@ class ConsoleWidget : public QWidget {
                 const int split = text.indexOf(": ");
                 rows += row(text.mid(split + 2), text.left(split).remove(" command"));
             }
-            rows += row("clear", "Clear the output") + row("help", "List the commands in the output");
+            rows += row("clear", "Clear the output") + row("help", "List the commands");
             return "<table cellspacing='0' cellpadding='0'>" + rows + "</table>";
         }
 

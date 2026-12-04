@@ -84,6 +84,7 @@ class SideBar : public QWidget {
             layout->setSpacing(0);
             QLabel* heading = new QLabel(title, page);
             heading->setObjectName("panelTitle");
+            heading->setIndent(0);
             layout->addWidget(heading);
             panel->setParent(page);
             layout->addWidget(panel, 1);
