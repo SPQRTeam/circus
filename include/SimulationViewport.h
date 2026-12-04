@@ -3,7 +3,7 @@
 #include <mujoco/mujoco.h>
 #include <qpoint.h>
 
-#include <QOpenGLWindow>
+#include <QOpenGLWidget>
 #include <QTimer>
 #include <QWheelEvent>
 
@@ -11,7 +11,9 @@
 #include "MujocoContext.h"
 namespace spqr {
 
-class SimulationViewport : public QOpenGLWindow {
+// The 3D view. A widget, not a native window, so that other widgets (the side bar) can float over it
+// with transparency.
+class SimulationViewport : public QOpenGLWidget {
     public:
         SimulationViewport(MujocoContext& mujContext);
 
@@ -56,6 +58,7 @@ class SimulationViewport : public QOpenGLWindow {
         /// Moves the dragged body to the pose of the perturbation and stops its root. Needs dataMutex.
         void applyPerturbation();
 
+        int camerasWidth = 0, camerasHeight = 0;  // offscreen size the robot cameras need
         bool camerasEnabled_ = true;
         bool cameraMoved = false;  // by the user: the view is not fitted to the field anymore
         QPointF lastMousePosition;

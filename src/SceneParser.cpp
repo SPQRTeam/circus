@@ -37,30 +37,20 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
         scene.simulationConfig.simulation.max_simulation_time = simNode["max_simulation_time"].as<int>(-1);
     }
 
-    // Load game configuration
-    if (simConfigRoot["game"]) {
-        const YAML::Node& gameNode = simConfigRoot["game"];
-        scene.simulationConfig.game.game_state_logging = gameNode["game_state_logging"].as<bool>(true);
-        scene.simulationConfig.game.game_state_logging_path = gameNode["game_state_logging_path"].as<string>("game_state.log");
-        scene.simulationConfig.game.game_state_logging_interval = gameNode["game_state_logging_interval"].as<float>(1.0f);
-        scene.simulationConfig.game.game_duration = gameNode["game_duration"].as<int>(600);
-        scene.simulationConfig.game.automatic_restart = gameNode["automatic_restart"].as<bool>(true);
-        scene.simulationConfig.game.initial_phase_duration = gameNode["initial_phase_duration"].as<int>(30);
-        scene.simulationConfig.game.ready_phase_duration = gameNode["ready_phase_duration"].as<int>(45);
-        scene.simulationConfig.game.set_phase_duration = gameNode["set_phase_duration"].as<int>(10);
-        scene.simulationConfig.game.kickoff_subphase_duration = gameNode["kickoff_subphase_duration"].as<int>(10);
-        scene.simulationConfig.game.other_subphase_duration = gameNode["other_subphase_duration"].as<int>(30);
-        scene.simulationConfig.game.first_kickoff_team = gameNode["first_kickoff_team"].as<string>("red");
-        scene.simulationConfig.game.penalty_duration = gameNode["penalty_duration"].as<int>(45);
-    }
+    // Plugins enabled for this simulation (plugins/<name>)
+    for (const auto& plugin : simConfigRoot["plugins"])
+        if (plugin.second.as<bool>())
+            scene.simulationConfig.plugins.push_back(plugin.first.as<string>());
+    scene.simulationConfig.settings = simConfigRoot;
+
     // deploy.field names the field once, for circus and for the robots
     if (!simConfigRoot["deploy"] || !simConfigRoot["deploy"]["field"])
         throw runtime_error(simConfigPath.string() + ": missing deploy.field");
-    scene.simulationConfig.game.field = simConfigRoot["deploy"]["field"].as<string>();
+    scene.simulationConfig.fieldName = simConfigRoot["deploy"]["field"].as<string>();
     // fieldsDir: where the field files are, relative to simulation.yaml
     if (!simConfigRoot["fieldsDir"])
         throw runtime_error(simConfigPath.string() + ": missing fieldsDir");
-    const filesystem::path fieldPath = filesystem::path(configDir) / simConfigRoot["fieldsDir"].as<string>() / (scene.simulationConfig.game.field + ".yaml");
+    const filesystem::path fieldPath = filesystem::path(configDir) / simConfigRoot["fieldsDir"].as<string>() / (scene.simulationConfig.fieldName + ".yaml");
     if (!filesystem::exists(fieldPath))
         throw runtime_error("Field config file does not exist: " + fieldPath.string());
 

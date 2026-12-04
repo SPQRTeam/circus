@@ -8,6 +8,11 @@ deploy:
 simulation:
   max_simulation_time: -1                         # maximum simulation time in seconds (if -1 -> no limit)
 
+# circus plugins (circus/plugins/<name>): true runs it in the simulation
+plugins:
+  RoboCup_HSL_GameController: true   # official GameController with automatic referee and its panel; settings: game
+
+# RoboCup_HSL_GameController: the games
 game:
   game_state_logging: true                        # whether to log game state changes to a file
   game_state_logging_path: "game_state.log"       # path to the game state log file

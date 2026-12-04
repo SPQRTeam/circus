@@ -35,7 +35,7 @@ class CommandLineEdit : public QLineEdit {
         }
 };
 
-// The console at the bottom of the side panel: output and command line ("help" lists the commands).
+// The console of the side bar: the list of the commands, their output and the command line.
 class ConsoleWidget : public QWidget {
         Q_OBJECT
 
@@ -44,17 +44,17 @@ class ConsoleWidget : public QWidget {
             setObjectName("console");
 
             QVBoxLayout* layout = new QVBoxLayout(this);
-            layout->setContentsMargins(8, 0, 8, 8);
-            layout->setSpacing(6);
+            layout->setContentsMargins(0, 4, 0, 16);
+            layout->setSpacing(8);
 
-            QLabel* title = new QLabel("CONSOLE", this);
-            title->setObjectName("consoleTitle");
-            layout->addWidget(title);
+            QLabel* commands = new QLabel(commandList(), this);
+            commands->setObjectName("consoleCommands");
+            commands->setTextFormat(Qt::RichText);
+            layout->addWidget(commands);
 
             output_ = new QPlainTextEdit(this);
             output_->setReadOnly(true);
-            output_->setFixedHeight(110);
-            layout->addWidget(output_);
+            layout->addWidget(output_, 1);
 
             input_ = new CommandLineEdit(this);
             input_->setPlaceholderText("Command (help for the list)");
@@ -66,6 +66,22 @@ class ConsoleWidget : public QWidget {
         }
 
     private:
+        // The commands with their usage and what they do (CommandConsole: "<what it does>: <usage>")
+        static QString commandList() {
+            auto row = [](const QString& usage, const QString& what) {
+                return "<tr><td style='padding: 2px 14px 2px 0; font-family: monospace; color: #e6e6e6;'>" + usage.toHtmlEscaped() +
+                       "</td><td style='padding: 2px 0; color: #8a8d93;'>" + what.toHtmlEscaped() + "</td></tr>";
+            };
+            QString rows;
+            for (const auto& [name, description] : CommandConsole::instance().availableCommands()) {
+                const QString text = QString::fromStdString(description);
+                const int split = text.indexOf(": ");
+                rows += row(text.mid(split + 2), text.left(split).remove(" command"));
+            }
+            rows += row("clear", "Clear the output") + row("help", "List the commands in the output");
+            return "<table cellspacing='0' cellpadding='0'>" + rows + "</table>";
+        }
+
         // Runs the command typed in the command line and prints its answer.
         void run() {
             const QString command = input_->text().trimmed();

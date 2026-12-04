@@ -2,14 +2,13 @@
 
 #include <stdexcept>
 
-#include "GameControllerBridge.h"
 #include "RobotManager.h"
 #include "sensors/Camera.h"
 
 namespace spqr {
 
-SimulationThread::SimulationThread(MujocoContext& mujContext)
-    : model_(mujContext.model), data_(mujContext.data), dataMutex_(mujContext.mutex), running_(true), paused_(false) {
+SimulationThread::SimulationThread(MujocoContext& mujContext, const std::vector<std::unique_ptr<Plugin>>& plugins)
+    : model_(mujContext.model), data_(mujContext.data), dataMutex_(mujContext.mutex), plugins_(plugins), running_(true), paused_(false) {
     RobotManager::instance().setAreAllRobotsReadyCallback([this]() { emit allRobotsReadySignal(); });
 }
 
@@ -93,7 +92,8 @@ void SimulationThread::run() {
                     RobotManager::instance().applyCommands();
                     mj_step2(model_, data_);
                     RobotManager::instance().update();
-                    GameControllerBridge::instance().update();
+                    for (const std::unique_ptr<Plugin>& plugin : plugins_)
+                        plugin->step();
 
                     std::memset(data_->xfrc_applied, 0, model_->nbody * 6 * sizeof(mjtNum));
 

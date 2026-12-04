@@ -25,7 +25,6 @@
 #include "CircusNetwork.h"
 #include "CommandConsole.h"
 #include "Constants.h"
-#include "GameControllerBridge.h"
 #include "MujocoContext.h"
 #include "RobotManager.h"
 #include "SceneParser.h"
@@ -38,11 +37,13 @@ namespace {
 // Dark theme of the window.
 constexpr const char* kStyle = R"(
 QMainWindow { background: #1e1f22; }
-QWidget#sidePanel { background: #1e1f22; border-left: 1px solid #393b40; }
+QWidget#sidePanel { background: transparent; }
 QWidget#sidePanel QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
 QWidget#sidePanel QScrollBar::handle:vertical { background: #45494f; border-radius: 4px; min-height: 24px; }
 QWidget#sidePanel QScrollBar::add-line:vertical, QWidget#sidePanel QScrollBar::sub-line:vertical { height: 0; }
 QWidget#sidePanel QScrollBar::add-page:vertical, QWidget#sidePanel QScrollBar::sub-page:vertical { background: none; }
+QWidget#sideBarStrip { background: transparent; }
+QWidget#sideBarStrip QToolButton { font-size: 12px; }
 QWidget#toolBar { background: #26282b; border-bottom: 1px solid #393b40; }
 QWidget#toolBar QPushButton { background: #3a3d42; color: #e6e6e6; border: 1px solid #4a4d52; border-radius: 4px; padding: 5px 18px; font-size: 12px; }
 QWidget#toolBar QPushButton:hover { background: #45494f; }
@@ -53,7 +54,8 @@ QLabel#placeholder { background: #141517; color: #5c5f64; font-size: 20px; }
 QWidget#console QPlainTextEdit { background: #141517; color: #d0d3d8; border: 1px solid #393b40; border-radius: 4px; font-family: monospace; font-size: 11px; }
 QWidget#console QLineEdit { background: #141517; color: #ffffff; border: 1px solid #4a4d52; border-radius: 4px; padding: 6px; font-family: monospace; font-size: 11px; }
 QWidget#console QLineEdit:focus { border-color: #4d8df7; }
-QLabel#consoleTitle { color: #8a8d93; font-size: 9px; font-weight: 600; }
+QLabel#panelTitle { color: #e6e6e6; font-size: 17px; font-weight: 600; padding: 14px 0 6px 0; }
+QLabel#consoleCommands { font-size: 12px; }
 )";
 
 }  // namespace
@@ -116,24 +118,19 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     connect(openButton, &QPushButton::clicked, this, &AppWindow::openScene);
     connect(playPauseButton, &QPushButton::clicked, this, [this]() { playing ? pauseSimulation() : playSimulation(); });
 
-    simulationLayout = new QHBoxLayout();
+    QWidget* simulationArea = new QWidget(central);
+    simulationLayout = new QHBoxLayout(simulationArea);
     simulationLayout->setContentsMargins(0, 0, 0, 0);
     simulationLayout->setSpacing(0);
     viewportPlaceholder = new QLabel("Open a scene to start", central);
     viewportPlaceholder->setObjectName("placeholder");
     viewportPlaceholder->setAlignment(Qt::AlignCenter);
     simulationLayout->addWidget(viewportPlaceholder, 1);
-    sidePanel = new QWidget(central);
-    sidePanel->setObjectName("sidePanel");
-    sidePanel->setAttribute(Qt::WA_StyledBackground, true);
-    sidePanel->setFixedWidth(560);
-    QVBoxLayout* side = new QVBoxLayout(sidePanel);
-    side->setContentsMargins(0, 0, 0, 0);
-    side->setSpacing(0);
-    side->addWidget(new GameControllerTool(sidePanel), 1);
-    side->addWidget(new ConsoleWidget(sidePanel));
-    simulationLayout->addWidget(sidePanel);
-    layout->addLayout(simulationLayout, 1);
+    layout->addWidget(simulationArea, 1);
+    // Floating over the 3D view; the console always first, set apart from the panels of the plugins
+    sideBar = new SideBar(simulationArea);
+    sideBar->addPanel(new ConsoleWidget(sideBar), "Console");
+    sideBar->addSeparator();
 
     QTimer* clock = new QTimer(this);
     connect(clock, &QTimer::timeout, this, [this] {
@@ -210,11 +207,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
             sim.reset();
         }
 
-        if (viewportContainer) {
-            simulationLayout->removeWidget(viewportContainer);
-            viewportContainer->deleteLater();
-            viewportContainer = nullptr;
-        }
+        viewport.reset();  // before the MuJoCo context it renders
 
         viewportPlaceholder->hide();
 
@@ -225,24 +218,28 @@ void AppWindow::loadScene(const QString& yaml_file) {
         viewport = std::make_unique<SimulationViewport>(*mujContext);
         viewport->setCamerasEnabled(publishImages_);
 
-        // Configure and bind the official GameController and the sidebar console
-        GameControllerBridge::instance().configure(parser.getSceneInfo().simulationConfig);
-        GameControllerBridge::instance().bindMujoco(mujContext.get());
+        // The plugins of the new scene, each with its panel in the side bar
+        for (QWidget* panel : pluginPanels)
+            sideBar->removePanel(panel);
+        pluginPanels.clear();
+        plugins.clear();
+        const SimulationConfig& simulationConfig = parser.getSceneInfo().simulationConfig;
+        for (const std::string& name : simulationConfig.plugins) {
+            plugins.push_back(createPlugin(name));
+            plugins.back()->start(simulationConfig, mujContext.get());
+            if (QWidget* panel = plugins.back()->createPanel(sideBar)) {
+                sideBar->addPanel(panel, panel->windowTitle());
+                pluginPanels.push_back(panel);
+            }
+        }
+
         CommandConsole::instance().configure(parser.getSceneInfo().simulationConfig);
         CommandConsole::instance().bindMujoco(mujContext.get());
 
-        viewportContainer = QWidget::createWindowContainer(viewport.get());
-        viewportContainer->setParent(nullptr);
-        viewportContainer->setWindowFlags(Qt::Widget);
+        simulationLayout->insertWidget(0, viewport.get(), 1);
+        sideBar->raise();  // above the new 3D view
 
-        simulationLayout->insertWidget(0, viewportContainer, 1);
-
-        // A new operator panel for the GameController of the new scene
-        QBoxLayout* side = static_cast<QBoxLayout*>(sidePanel->layout());
-        delete side->itemAt(0)->widget();
-        side->insertWidget(0, new GameControllerTool(sidePanel), 1);
-
-        sim = std::make_unique<SimulationThread>(*mujContext);
+        sim = std::make_unique<SimulationThread>(*mujContext, plugins);
         sim->setMaxSimulationTime(parser.getSceneInfo().simulationConfig.simulation.max_simulation_time);
         sim->setPublishImages(publishImages_);
         connect(sim.get(), &SimulationThread::maxSimulationTimeReached, this, &AppWindow::close);

@@ -16,11 +16,12 @@
 
 #include "Constants.h"
 #include "MujocoContext.h"
+#include "Plugin.h"
 #include "SimulationThread.h"
 #include "SimulationViewport.h"
 #include "frontend/ConsoleWidget.h"
+#include "frontend/SideBar.h"
 #include "frontend/SystemMonitor.h"
-#include "frontend/GameControllerTool.h"
 
 namespace spqr {
 
@@ -44,11 +45,10 @@ class AppWindow : public QMainWindow {
 
         static void cleanupSharedMemory();
 
-        // Tool bar (Open, Play/Pause, sim time) above the 3D view and the side panel: the
-        // GameController operator panel, and the console below it.
-        QHBoxLayout* simulationLayout = nullptr;  // 3D view (or placeholder) | side panel
-        QWidget* sidePanel = nullptr;
-        QWidget* viewportContainer = nullptr;
+        // Tool bar (Open, Play/Pause, sim time) above the 3D view and the side bar: the console and
+        // the panels of the plugins.
+        QHBoxLayout* simulationLayout = nullptr;  // 3D view (or placeholder) | side bar
+        SideBar* sideBar = nullptr;
         QLabel* viewportPlaceholder = nullptr;
         QPushButton* playPauseButton = nullptr;
         QLabel* simTimeLabel = nullptr;
@@ -57,6 +57,8 @@ class AppWindow : public QMainWindow {
         std::unique_ptr<MujocoContext> mujContext;
         std::unique_ptr<SimulationViewport> viewport;
         std::unique_ptr<SimulationThread> sim;
+        std::vector<std::unique_ptr<Plugin>> plugins;  // of the scene, enabled in simulation.yaml
+        std::vector<QWidget*> pluginPanels;          // their panels in the side bar
 
         std::string configDir_ = std::string(PROJECT_ROOT) + "/resources/config";  // --config, see README
         std::string pathsConfigPath_ = spqr::pathsConfigPath;

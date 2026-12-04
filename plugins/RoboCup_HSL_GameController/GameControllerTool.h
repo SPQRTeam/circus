@@ -916,7 +916,7 @@ class GameControllerTool : public QWidget {
     public:
         GameControllerTool(QWidget* parent = nullptr) : QWidget(parent) {
             QVBoxLayout* root = new QVBoxLayout(this);
-            root->setContentsMargins(gcui::dp(16), gcui::dp(16), gcui::dp(16), gcui::dp(16));
+            root->setContentsMargins(0, gcui::dp(8), 0, gcui::dp(16));  // the side bar gives the side margins
             root->setSpacing(gcui::dp(16));
 
             auto changed = [this]() { refresh(); };

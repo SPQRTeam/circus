@@ -5,7 +5,9 @@
 #include <qnamespace.h>
 #include <qpoint.h>
 
-#include <QSurfaceFormat>
+#include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
+#include <QWindow>
 #include <algorithm>
 #include <cmath>
 
@@ -16,9 +18,7 @@ namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)
     : model(mujContext.model), data(mujContext.data), dataMutex(mujContext.mutex), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
-    QSurfaceFormat surfaceFormat = format();
-    surfaceFormat.setSamples(4);  // antialiasing
-    setFormat(surfaceFormat);
+    setFocusPolicy(Qt::ClickFocus);  // keys reach the view once clicked, as they did its window
 
     timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &SimulationViewport::tick);
@@ -61,6 +61,8 @@ void SimulationViewport::initializeGL() {
     }
     mjr_defaultContext(context);
     mjr_makeContext(model, context, mjFONTSCALE_100);
+    camerasWidth = model->vis.global.offwidth;
+    camerasHeight = model->vis.global.offheight;
 }
 
 void SimulationViewport::resizeGL(int w, int h) {
@@ -69,30 +71,35 @@ void SimulationViewport::resizeGL(int w, int h) {
     logicalHeight = h;
     width = int(w * frameBufferFactor);
     height = int(h * frameBufferFactor);
+    // The view renders offscreen too (see paintGL): the buffer fits it and the robot cameras
+    mjr_resizeOffscreen(std::max(width, camerasWidth), std::max(height, camerasHeight), context);
     if (!cameraMoved)
         fitField();  // until the user moves the camera, the whole field stays in view
 }
 
 void SimulationViewport::paintGL() {
-    glViewport(0, 0, width, height);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    // Render main viewport
+    // MuJoCo renders to its window buffer, framebuffer 0, while the widget paints into its own: the
+    // view renders offscreen (multisampled: antialiasing) and is copied into the widget.
     mjrRect viewport = {0, 0, width, height};
-    mjr_setBuffer(mjFB_WINDOW, context);
+    mjr_setBuffer(mjFB_OFFSCREEN, context);
     {
         // The scene copies what it draws from data: the render itself runs without the lock
         std::lock_guard<std::mutex> lock(dataMutex);
         mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
     }
     mjr_render(viewport, scene, context);
+    QOpenGLExtraFunctions* gl = QOpenGLContext::currentContext()->extraFunctions();
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, context->offFBO);
+    gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, defaultFramebufferObject());
+    gl->glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     if (camerasEnabled_)
         renderCameras();  // each camera renders its own scene, the main one is left untouched
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
 }
 
 void SimulationViewport::tick() {
-    if (isExposed()) {
+    if (isVisible() && window()->windowHandle() && window()->windowHandle()->isExposed()) {
         update();
     } else if (camerasEnabled_ && isValid() && Camera::frameRequested) {
         makeCurrent();

@@ -116,9 +116,10 @@ bool freeJointAddresses(const mjModel* model, const char* bodyName, int& qposadr
 
 }  // namespace
 
-void GameControllerBridge::configure(const SimulationConfig& config) {
+void GameControllerBridge::configure(const SimulationConfig& config, const GameConfig& game) {
     std::lock_guard<std::mutex> lock(mutex_);
     config_ = std::make_unique<SimulationConfig>(config);
+    game_ = game;
 }
 
 void GameControllerBridge::bindMujoco(MujocoContext* mujContext) {
@@ -130,6 +131,13 @@ void GameControllerBridge::bindMujoco(MujocoContext* mujContext) {
         createGameController();
     }
     startSender();
+}
+
+void GameControllerBridge::unbind() {
+    stopSender();
+    std::lock_guard<std::mutex> lock(mutex_);
+    destroy();
+    mujContext_ = nullptr;
 }
 
 void GameControllerBridge::createGameController() {
@@ -164,7 +172,7 @@ void GameControllerBridge::createGameController() {
     test.noDelay = false;
     test.penaltyShootout = false;
 
-    Side kickOffSide = config_->game.first_kickoff_team == homeTeam->name ? Side::home : Side::away;
+    Side kickOffSide = game_.first_kickoff_team == homeTeam->name ? Side::home : Side::away;
 
     CompetitionParams* competitionParams = gc_competition_params_new(reinterpret_cast<const uint8_t*>(yaml.data()), yaml.size());
     if (!competitionParams) {
@@ -222,8 +230,8 @@ void GameControllerBridge::createGameController() {
     AutorefereeConfig refereeConfig{};
     refereeConfig.features.bits = kRefereeFeatures;
     refereeConfig.field = dimensions;
-    refereeConfig.timeUntilSwitchToSet = config_->game.ready_phase_duration * 1000ull;
-    refereeConfig.timeUntilSwitchToPlaying = config_->game.set_phase_duration * 1000ull;
+    refereeConfig.timeUntilSwitchToSet = game_.ready_phase_duration * 1000ull;
+    refereeConfig.timeUntilSwitchToPlaying = game_.set_phase_duration * 1000ull;
     refereeConfig.penaltyPlacementDistance = kPenaltyPlacementDistance;
     refereeConfig.userptr = this;
     refereeConfig.placeBall = &GameControllerBridge::placeBall;
