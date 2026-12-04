@@ -207,11 +207,11 @@ string SceneParser::buildMuJoCoXml() {
     FieldGenerator::appendFieldToMuJoCo(mujoco, scene.simulationConfig.field, meshDir);
 
     xml_node visual = mujoco.append_child("visual");
-    // The headlight follows the camera, so its diffuse part (the shading changes as the camera,
-    // also that of a robot, moves) is kept faint. It carries the ambient light, slightly cool (the sky).
+    // Lighting: neutral, the one the robot colours are matched to (the T2's against its reference
+    // model). The headlight follows the camera; it is kept dim so that it only lifts the sides in shade.
     xml_node headlight = visual.append_child("headlight");
-    headlight.append_attribute("ambient") = "0.44 0.45 0.48";
-    headlight.append_attribute("diffuse") = "0.1 0.1 0.1";
+    headlight.append_attribute("ambient") = "0.15 0.15 0.15";
+    headlight.append_attribute("diffuse") = "0.3 0.3 0.3";
     headlight.append_attribute("specular") = "0 0 0";
 
     for (const string& robotType : robotTypes)
@@ -233,15 +233,14 @@ string SceneParser::buildMuJoCoXml() {
     xml_node sensor = mujoco.append_child("sensor");
 
     // A single light straight above the field, without shadows: they cost a render of the scene
-    // from the light for every view, robot cameras included. The total stays below 1, or light
-    // materials (the T2 is almost white) saturate to a flat white.
+    // from the light for every view, robot cameras included.
     xml_node light = worldbody.append_child("light");
     light.append_attribute("pos") = "0 0 30";
     light.append_attribute("dir") = "0 0 -1";
     light.append_attribute("directional") = "true";
     light.append_attribute("castshadow") = "false";
-    light.append_attribute("ambient") = "0 0 0";
-    light.append_attribute("diffuse") = "0.38 0.37 0.35";
+    light.append_attribute("ambient") = "0.3 0.3 0.3";
+    light.append_attribute("diffuse") = "0.6 0.6 0.6";
     light.append_attribute("specular") = "0.1 0.1 0.1";
 
     // Add obstacles to the scene
