@@ -36,24 +36,23 @@ namespace {
 
 // Dark theme of the window.
 constexpr const char* kStyle = R"(
-QMainWindow { background: #1e1f22; }
+QMainWindow { background: #1e2029; }
 QWidget#sidePanel { background: transparent; }
 QWidget#sidePanel QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
-QWidget#sidePanel QScrollBar::handle:vertical { background: #45494f; border-radius: 4px; min-height: 24px; }
+QWidget#sidePanel QScrollBar::handle:vertical { background: #3a3e4f; border-radius: 4px; min-height: 24px; }
 QWidget#sidePanel QScrollBar::add-line:vertical, QWidget#sidePanel QScrollBar::sub-line:vertical { height: 0; }
 QWidget#sidePanel QScrollBar::add-page:vertical, QWidget#sidePanel QScrollBar::sub-page:vertical { background: none; }
 QWidget#sideBarStrip { background: transparent; }
 QWidget#sideBarStrip QToolButton { font-size: 12px; }
-QWidget#toolBar { background: #26282b; border-bottom: 1px solid #393b40; }
-QWidget#toolBar QPushButton { background: #3a3d42; color: #e6e6e6; border: 1px solid #4a4d52; border-radius: 4px; padding: 5px 18px; font-size: 12px; }
-QWidget#toolBar QPushButton:hover { background: #45494f; }
-QWidget#toolBar QPushButton:disabled { background: #2f3135; color: #6b6e73; }
+QWidget#toolBar QPushButton { background: #2a2d3a; color: #e6e6e6; border: 1px solid #3a3e4f; border-radius: 6px; padding: 5px 18px; font-size: 12px; }
+QWidget#toolBar QPushButton:hover { background: #333748; }
+QWidget#toolBar QPushButton:disabled { background: #23252f; color: #6b6e7d; }
 QLabel#simTime { color: #c8cbd0; font-family: monospace; font-size: 12px; padding-left: 10px; }
 QLabel#stats { color: #c8cbd0; font-family: monospace; font-size: 12px; }
 QLabel#placeholder { background: #141517; color: #5c5f64; font-size: 20px; }
-QWidget#console QPlainTextEdit { background: #141517; color: #d0d3d8; border: 1px solid #393b40; border-radius: 4px; font-family: monospace; font-size: 11px; }
-QWidget#console QLineEdit { background: #141517; color: #ffffff; border: 1px solid #4a4d52; border-radius: 4px; padding: 6px; font-family: monospace; font-size: 11px; }
-QWidget#console QLineEdit:focus { border-color: #4d8df7; }
+QWidget#console QPlainTextEdit { background: #15161d; color: #d0d3d8; border: 1px solid #33364a; border-radius: 4px; font-family: monospace; font-size: 11px; }
+QWidget#console QLineEdit { background: #15161d; color: #ffffff; border: 1px solid #3a3e4f; border-radius: 4px; padding: 6px; font-family: monospace; font-size: 11px; }
+QWidget#console QLineEdit:focus { border-color: #93b7be; }
 QLabel#panelTitle { color: #e6e6e6; font-size: 17px; font-weight: 600; padding: 14px 0 6px 0; }
 QLabel#consoleCommands { font-size: 12px; }
 )";
@@ -88,12 +87,20 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     layout->setSpacing(0);
     setCentralWidget(central);
 
-    QWidget* toolBar = new QWidget(central);
+    simulationArea = new QWidget(central);
+    simulationLayout = new QHBoxLayout(simulationArea);
+    simulationLayout->setContentsMargins(0, 0, 0, 0);
+    simulationLayout->setSpacing(0);
+    viewportPlaceholder = new QLabel("Open a scene to start", central);
+    viewportPlaceholder->setObjectName("placeholder");
+    viewportPlaceholder->setAlignment(Qt::AlignCenter);
+    simulationLayout->addWidget(viewportPlaceholder, 1);
+    layout->addWidget(simulationArea, 1);
+
+    // Floating over the 3D view: the tool bar on top, the side bar on the right
+    toolBar = new FloatingBar(simulationArea);
     toolBar->setObjectName("toolBar");
-    toolBar->setAttribute(Qt::WA_StyledBackground, true);
-    QHBoxLayout* tools = new QHBoxLayout(toolBar);
-    tools->setContentsMargins(10, 6, 10, 6);
-    tools->setSpacing(8);
+    QHBoxLayout* tools = toolBar->layout();
     QPushButton* openButton = new QPushButton("Open", toolBar);
     playPauseButton = new QPushButton("Play", toolBar);
     playPauseButton->setEnabled(false);
@@ -108,29 +115,22 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     simTimeLabel->setObjectName("simTime");
     tools->addWidget(openButton);
     tools->addWidget(playPauseButton);
+    tools->addStretch(1);  // buttons on the left, sim time and stats on the right
     tools->addWidget(simTimeLabel);
-    tools->addStretch();
+    tools->addSpacing(16);
     QLabel* statsLabel = new QLabel(toolBar);
     statsLabel->setObjectName("stats");
     statsLabel->setTextFormat(Qt::RichText);
     tools->addWidget(statsLabel);
-    layout->addWidget(toolBar);
     connect(openButton, &QPushButton::clicked, this, &AppWindow::openScene);
     connect(playPauseButton, &QPushButton::clicked, this, [this]() { playing ? pauseSimulation() : playSimulation(); });
 
-    QWidget* simulationArea = new QWidget(central);
-    simulationLayout = new QHBoxLayout(simulationArea);
-    simulationLayout->setContentsMargins(0, 0, 0, 0);
-    simulationLayout->setSpacing(0);
-    viewportPlaceholder = new QLabel("Open a scene to start", central);
-    viewportPlaceholder->setObjectName("placeholder");
-    viewportPlaceholder->setAlignment(Qt::AlignCenter);
-    simulationLayout->addWidget(viewportPlaceholder, 1);
-    layout->addWidget(simulationArea, 1);
-    // Floating over the 3D view; the console always first, set apart from the panels of the plugins
+    // The console always first, set apart from the panels of the plugins
     sideBar = new SideBar(simulationArea);
+    sideBar->setTop(toolBar->bottom() + floating::kMargin);
     sideBar->addPanel(new ConsoleWidget(sideBar), "Console");
     sideBar->addSeparator();
+    updateMinimumSize();
 
     QTimer* clock = new QTimer(this);
     connect(clock, &QTimer::timeout, this, [this] {
@@ -171,6 +171,7 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
                                 .arg(ramUsed, 0, 'f', 1)
                                 .arg(ramTotal, 0, 'f', 1)
                                 .arg(vram));
+        updateMinimumSize();  // the stats change the width of the tool bar
     });
     statsTimer->start(1000);
 
@@ -196,6 +197,14 @@ void AppWindow::cleanupSharedMemory() {
     if (ec) {
         std::cerr << "Failed to clean " << sharedMemoryPath << ": " << ec.message() << std::endl;
     }
+}
+
+void AppWindow::updateMinimumSize() {
+    // The tool bar whole, and the side bar open with any panel whole, next to a strip of the 3D view
+    constexpr int kViewWidth = 240;
+    const QSize side = sideBar->minimumAreaSize();
+    const int toolsWidth = toolBar->sizeHint().width() + 2 * (floating::kMargin - floating::kShadow);
+    simulationArea->setMinimumSize(std::max(side.width() + kViewWidth, toolsWidth), side.height());
 }
 
 void AppWindow::loadScene(const QString& yaml_file) {
@@ -232,12 +241,14 @@ void AppWindow::loadScene(const QString& yaml_file) {
                 pluginPanels.push_back(panel);
             }
         }
+        updateMinimumSize();
 
         CommandConsole::instance().configure(parser.getSceneInfo().simulationConfig);
         CommandConsole::instance().bindMujoco(mujContext.get());
 
         simulationLayout->insertWidget(0, viewport.get(), 1);
         sideBar->raise();  // above the new 3D view
+        toolBar->raise();
 
         sim = std::make_unique<SimulationThread>(*mujContext, plugins);
         sim->setMaxSimulationTime(parser.getSceneInfo().simulationConfig.simulation.max_simulation_time);

@@ -13,6 +13,8 @@
 #include <cmath>
 #include <map>
 
+#include "frontend/Floating.h"
+
 namespace spqr {
 
 // Button of the side bar, with its label written vertically.
@@ -32,9 +34,15 @@ class SideBarButton : public QToolButton {
     protected:
         void paintEvent(QPaintEvent*) override {
             QPainter p(this);
-            p.fillRect(rect(), isChecked() ? QColor("#2f3238") : underMouse() ? QColor("#2b2d31") : QColor(Qt::transparent));
-            if (isChecked())
-                p.fillRect(0, 0, 2, height(), QColor("#4d8df7"));
+            p.setRenderHint(QPainter::Antialiasing);
+            const QRectF button = QRectF(rect()).adjusted(3, 0, -3, 0);
+            p.setPen(Qt::NoPen);
+            p.setBrush(isChecked() ? QColor("#333748") : underMouse() ? QColor("#2a2d3a") : QColor(Qt::transparent));
+            p.drawRoundedRect(button, floating::kButtonRadius, floating::kButtonRadius);
+            if (isChecked()) {  // accent on its left side
+                p.setBrush(floating::kAccent);
+                p.drawRoundedRect(QRectF(button.left() + 2, button.top() + 8, 3, button.height() - 16), 1.5, 1.5);
+            }
             p.setPen(isChecked() || underMouse() ? QColor("#e6e6e6") : QColor("#8a8d93"));
             p.translate(width(), 0);
             p.rotate(90);  // reads top to bottom
@@ -101,8 +109,22 @@ class SideBar : public QWidget {
         void addSeparator() {
             QFrame* line = new QFrame(strip);
             line->setFixedHeight(1);
-            line->setStyleSheet("background: #45494f; margin: 0 8px;");
+            line->setStyleSheet("background: #33364a; margin: 0 8px;");
             buttons->insertWidget(buttons->count() - 1, line);
+        }
+
+        /// Smallest size of the 3D view that shows the side bar open with any of its panels whole.
+        QSize minimumAreaSize() const {
+            int height = 0;
+            for (const auto& [panel, entry] : pages)
+                height = std::max(height, entry.first->minimumSizeHint().height());
+            return {kMargin + kPanelWidth + strip->sizeHint().width() + kMargin, top + height + kMargin};
+        }
+
+        /// Sets how far from the top of the 3D view the side bar starts (below the tool bar).
+        void setTop(int y) {
+            top = y;
+            place();
         }
 
         /// Removes a panel added with addPanel, and deletes it with its button.
@@ -126,30 +148,14 @@ class SideBar : public QWidget {
             QPainter p(this);
             p.setRenderHint(QPainter::Antialiasing);
             const QRectF body = QRectF(rect()).adjusted(kShadow, kShadow, -kShadow, -kShadow);
-            // Soft shadow: rings growing out of the body, fading
-            p.setPen(Qt::NoPen);
-            for (int i = kShadow; i > 0; --i) {
-                p.setBrush(QColor(0, 0, 0, 5 + 2 * (kShadow - i)));
-                p.drawRoundedRect(body.adjusted(-i, -i + 2, i, i + 2), kRadius + i, kRadius + i);
-            }
-            QPainterPath shape;
-            shape.addRoundedRect(body, kRadius, kRadius);
-            p.fillPath(shape, QColor("#1e1f22"));
-            // The strip, a little lighter, on the right
-            p.save();
-            p.setClipPath(shape);
-            p.fillRect(QRectF(body.right() - strip->width(), body.top(), strip->width(), body.height()), QColor("#26282b"));
-            p.restore();
-            p.setPen(QPen(QColor("#393b40"), 1));
-            p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(body.adjusted(0.5, 0.5, -0.5, -0.5), kRadius, kRadius);
+            floating::paint(p, body, [] {});
         }
 
     private:
-        static constexpr int kMargin = 10;  // between the 3D view's edges and the body of the side bar
-        static constexpr int kShadow = 8;   // room for the shadow, around the body
+        static constexpr int kMargin = floating::kMargin;
+        static constexpr int kShadow = floating::kShadow;
+        static constexpr int kRadius = floating::kRadius;
         static constexpr int kPanelWidth = 560;
-        static constexpr int kRadius = 10;
         static constexpr int kPageMargin = 16;  // left and right of the title and of the panel
 
         // Opens page, or closes the side bar if page is the one open
@@ -173,9 +179,9 @@ class SideBar : public QWidget {
             const QWidget* area = parentWidget();
             const int stripWidth = strip->sizeHint().width();
             const int bodyWidth = stripWidth + static_cast<int>(std::lround(openness * kPanelWidth));
-            const int bodyHeight = std::max(area->height() - 2 * kMargin, 1);
+            const int bodyHeight = std::max(area->height() - top - kMargin, 1);
             const int inset = kMargin - kShadow;
-            setGeometry(area->width() - inset - bodyWidth - 2 * kShadow, inset, bodyWidth + 2 * kShadow, bodyHeight + 2 * kShadow);
+            setGeometry(area->width() - inset - bodyWidth - 2 * kShadow, top - kShadow, bodyWidth + 2 * kShadow, bodyHeight + 2 * kShadow);
             body->setGeometry(kShadow, kShadow, bodyWidth, bodyHeight);
             strip->setGeometry(bodyWidth - stripWidth, 0, stripWidth, bodyHeight);
             panels->setGeometry(bodyWidth - stripWidth - kPanelWidth, 0, kPanelWidth, bodyHeight);
@@ -190,6 +196,7 @@ class SideBar : public QWidget {
         QVBoxLayout* buttons;
         QVariantAnimation* slide;
         double openness = 0.0;  // 0 closed, 1 open
+        int top = kMargin;      // of the body, in the 3D view
         bool open = false;
         std::map<QWidget*, std::pair<QWidget*, SideBarButton*>> pages;  // panel -> its page, its button
 };

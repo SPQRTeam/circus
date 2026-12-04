@@ -20,6 +20,7 @@
 #include "SimulationThread.h"
 #include "SimulationViewport.h"
 #include "frontend/ConsoleWidget.h"
+#include "frontend/Floating.h"
 #include "frontend/SideBar.h"
 #include "frontend/SystemMonitor.h"
 
@@ -39,16 +40,20 @@ class AppWindow : public QMainWindow {
 
     private:
         void loadScene(const QString& yaml_file);
+        /// Sets the smallest size of the window at which the bars and the panels show whole.
+        void updateMinimumSize();
         /// Shows whether the simulation runs on the play/pause button.
         void setPlaying(bool playing);
         static void signalHandler(int signal);
 
         static void cleanupSharedMemory();
 
-        // Tool bar (Open, Play/Pause, sim time) above the 3D view and the side bar: the console and
-        // the panels of the plugins.
+        // Floating over the 3D view: the tool bar (Open, Play/Pause, sim time, stats) centred on top,
+        // and the side bar (the console and the panels of the plugins) on the right.
         QHBoxLayout* simulationLayout = nullptr;  // 3D view (or placeholder) | side bar
+        QWidget* simulationArea = nullptr;  // the 3D view, under the floating bars
         SideBar* sideBar = nullptr;
+        FloatingBar* toolBar = nullptr;
         QLabel* viewportPlaceholder = nullptr;
         QPushButton* playPauseButton = nullptr;
         QLabel* simTimeLabel = nullptr;
