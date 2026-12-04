@@ -2,6 +2,7 @@
 
 #include <GameController.h>
 #include <RoboCupGameControlData.h>
+#include <yaml-cpp/yaml.h>
 
 #include <array>
 #include <atomic>
@@ -15,8 +16,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-#include <yaml-cpp/yaml.h>
 
 #include "MujocoContext.h"
 #include "SceneParser.h"

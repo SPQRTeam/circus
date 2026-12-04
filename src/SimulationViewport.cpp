@@ -18,7 +18,13 @@ namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)
     : mujoco(mujContext),
-      model(mujContext.model), data(mujContext.data), dataMutex(mujContext.mutex), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
+      model(mujContext.model),
+      data(mujContext.data),
+      dataMutex(mujContext.mutex),
+      cam(&mujContext.cam),
+      opt(&mujContext.opt),
+      scene(&mujContext.scene),
+      context(&mujContext.ctx) {
     setFocusPolicy(Qt::ClickFocus);  // keys reach the view once clicked, as they did its window
 
     timer = new QTimer(this);
@@ -183,8 +189,8 @@ void SimulationViewport::moveCamera(const QPointF& position) {
     if (mouseAction == mjMOUSE_MOVE_H) {
         // Pan: the point of the ground under the cursor stays under it
         mjtNum before[3], after[3];
-        if (screenToWorldPlane(lastMousePosition.x() / logicalWidth, 1.0 - lastMousePosition.y() / logicalHeight, 0.0, before) &&
-            screenToWorldPlane(position.x() / logicalWidth, 1.0 - position.y() / logicalHeight, 0.0, after)) {
+        if (screenToWorldPlane(lastMousePosition.x() / logicalWidth, 1.0 - lastMousePosition.y() / logicalHeight, 0.0, before)
+            && screenToWorldPlane(position.x() / logicalWidth, 1.0 - position.y() / logicalHeight, 0.0, after)) {
             cam->lookat[0] += before[0] - after[0];
             cam->lookat[1] += before[1] - after[1];
         }

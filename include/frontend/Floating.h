@@ -12,7 +12,7 @@ namespace spqr::floating {
 constexpr int kMargin = 10;  // between the edges of the 3D view and the body of a panel
 constexpr int kShadow = 8;   // room for the shadow, around the body
 constexpr int kRadius = 10;
-constexpr int kButtonRadius = 6;  // of the buttons on the panels (also in the style sheet of AppWindow)
+constexpr int kButtonRadius = 6;         // of the buttons on the panels (also in the style sheet of AppWindow)
 inline const QColor kAccent{"#93b7be"};  // marks what is selected or has the focus
 inline const QColor kBackground{"#1e2029"};
 inline const QColor kBorder{"#33364a"};

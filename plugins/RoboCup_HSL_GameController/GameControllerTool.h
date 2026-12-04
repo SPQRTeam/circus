@@ -210,7 +210,8 @@ class GcButton : public QPushButton {
             const QString background = active_ ? "#2f5fb3" : (legal_ ? "#3a3d42" : "#26282b");
             const QString border = active_ ? "#4d8df7" : (legal_ ? "#4a4d52" : "#303236");
             const QString foreground = active_ ? "#ffffff" : (legal_ ? gcui::kText : gcui::kTextDisabled);
-            setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; } QPushButton:hover:enabled { border-color: #6b6e73; }")
+            setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 4px; } QPushButton:hover:enabled { "
+                                  "border-color: #6b6e73; }")
                               .arg(background, border));
             label_->setStyleSheet(gcui::labelStyle(foreground, fontPx_));
         }
@@ -330,7 +331,8 @@ class GcTeamPanel : public QWidget {
             cornerKick_ = createSetPlayButton("Corner Kick", RoboCup::SetPlay::cornerKick);
             QGridLayout* grid = new QGridLayout();
             grid->setSpacing(gcui::dp(8));
-            const std::array<GcButton*, 9> buttons{goal_, timeout_, substitute_, directFreeKick_, indirectFreeKick_, penaltyKick_, throwIn_, goalKick_, cornerKick_};
+            const std::array<GcButton*, 9> buttons{goal_,        timeout_, substitute_, directFreeKick_, indirectFreeKick_,
+                                                   penaltyKick_, throwIn_, goalKick_,   cornerKick_};
             for (int i = 0; i < 9; ++i)
                 grid->addWidget(buttons[i], i / 3, i % 3);
             column->addLayout(grid);

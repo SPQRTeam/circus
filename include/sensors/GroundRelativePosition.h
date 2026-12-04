@@ -34,7 +34,8 @@ class GroundRelativePosition : public Sensor {
             const bool site = type_ == TargetType::Site;
             const Eigen::Vector3d targetPos(site ? &mujData_->site_xpos[3 * targetId_] : &mujData_->xpos[3 * targetId_]);
             // MuJoCo matrices are row-major
-            const Eigen::Matrix3d targetRot = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(site ? &mujData_->site_xmat[9 * targetId_] : &mujData_->xmat[9 * targetId_]);
+            const Eigen::Matrix3d targetRot = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
+                site ? &mujData_->site_xmat[9 * targetId_] : &mujData_->xmat[9 * targetId_]);
 
             Eigen::Vector4d refQuatVec = referencePose_->getQuatOrientation();
             Eigen::Quaterniond refQuat(refQuatVec(0), refQuatVec(1), refQuatVec(2), refQuatVec(3));

@@ -1,13 +1,13 @@
 #pragma once
 
 #include <QKeyEvent>
-#include <algorithm>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QStringList>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <algorithm>
 
 #include "CommandConsole.h"
 
@@ -70,8 +70,8 @@ class ConsoleWidget : public QWidget {
         // What each command does and its usage (CommandConsole: "<what it does>: <usage>")
         static QString commandList() {
             auto row = [](const QString& usage, const QString& what) {
-                return "<tr><td style='padding: 2px 14px 2px 0; color: #8a8d93; white-space: nowrap;'>" + what.toHtmlEscaped() +
-                       "</td><td style='padding: 2px 0; font-family: monospace; color: #e6e6e6;'>" + usage.toHtmlEscaped() + "</td></tr>";
+                return "<tr><td style='padding: 2px 14px 2px 0; color: #8a8d93; white-space: nowrap;'>" + what.toHtmlEscaped()
+                       + "</td><td style='padding: 2px 0; font-family: monospace; color: #e6e6e6;'>" + usage.toHtmlEscaped() + "</td></tr>";
             };
             QString rows;
             for (const auto& [name, description] : CommandConsole::instance().availableCommands()) {
@@ -108,7 +108,8 @@ class ConsoleWidget : public QWidget {
                 return;
             }
             const std::string text = command.toStdString();
-            const std::string answer = CommandConsole::instance().isCommandValid(text) ? CommandConsole::instance().handleCommand(text) : "Unknown command";
+            const std::string answer
+                = CommandConsole::instance().isCommandValid(text) ? CommandConsole::instance().handleCommand(text) : "Unknown command";
             if (!answer.empty())
                 output_->appendPlainText(QString::fromStdString(answer));
         }

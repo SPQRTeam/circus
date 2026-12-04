@@ -9,7 +9,12 @@ namespace spqr {
 
 SimulationThread::SimulationThread(MujocoContext& mujContext, const std::vector<std::unique_ptr<Plugin>>& plugins)
     : mujContext_(mujContext),
-      model_(mujContext.model), data_(mujContext.data), dataMutex_(mujContext.mutex), plugins_(plugins), running_(true), paused_(false) {
+      model_(mujContext.model),
+      data_(mujContext.data),
+      dataMutex_(mujContext.mutex),
+      plugins_(plugins),
+      running_(true),
+      paused_(false) {
     RobotManager::instance().setAreAllRobotsReadyCallback([this]() { emit allRobotsReadySignal(); });
 }
 

@@ -6,8 +6,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
-#include <QPushButton>
 #include <QObject>
+#include <QPushButton>
 #include <QVBoxLayout>
 #include <QVariantList>
 #include <QVariantMap>
@@ -51,7 +51,7 @@ class AppWindow : public QMainWindow {
         // Floating over the 3D view: the tool bar (Open, Play/Pause, sim time, stats) centred on top,
         // and the side bar (the console and the panels of the plugins) on the right.
         QHBoxLayout* simulationLayout = nullptr;  // 3D view (or placeholder) | side bar
-        QWidget* simulationArea = nullptr;  // the 3D view, under the floating bars
+        QWidget* simulationArea = nullptr;        // the 3D view, under the floating bars
         SideBar* sideBar = nullptr;
         FloatingBar* toolBar = nullptr;
         QLabel* viewportPlaceholder = nullptr;
@@ -63,7 +63,7 @@ class AppWindow : public QMainWindow {
         std::unique_ptr<SimulationViewport> viewport;
         std::unique_ptr<SimulationThread> sim;
         std::vector<std::unique_ptr<Plugin>> plugins;  // of the scene, enabled in simulation.yaml
-        std::vector<QWidget*> pluginPanels;          // their panels in the side bar
+        std::vector<QWidget*> pluginPanels;            // their panels in the side bar
 
         std::string configDir_ = std::string(PROJECT_ROOT) + "/resources/config";  // --config, see README
         std::string pathsConfigPath_ = spqr::pathsConfigPath;

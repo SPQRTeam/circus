@@ -1,14 +1,13 @@
 #pragma once
 
-#include <array>
 #include <QColor>
+#include <array>
 #include <pugixml.hpp>
 #include <string>
 
 namespace spqr {
 
 struct FieldConfig;
-
 
 class FieldGenerator {
     public:

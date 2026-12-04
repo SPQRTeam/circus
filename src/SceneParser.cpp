@@ -44,7 +44,8 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
     // fieldsDir: where the field files are, relative to simulation.yaml
     if (!simConfigRoot["fieldsDir"])
         throw runtime_error(simConfigPath.string() + ": missing fieldsDir");
-    const filesystem::path fieldPath = filesystem::path(configDir) / simConfigRoot["fieldsDir"].as<string>() / (scene.simulationConfig.fieldName + ".yaml");
+    const filesystem::path fieldPath
+        = filesystem::path(configDir) / simConfigRoot["fieldsDir"].as<string>() / (scene.simulationConfig.fieldName + ".yaml");
     if (!filesystem::exists(fieldPath))
         throw runtime_error("Field config file does not exist: " + fieldPath.string());
 

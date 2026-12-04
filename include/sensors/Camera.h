@@ -171,7 +171,8 @@ class Camera : public Sensor {
                     for (int dy = 0; dy < 2; ++dy)
                         for (int dx = 0; dx < 2; ++dx) {
                             const uint8_t* p = pixel(x + dx, y + dy);
-                            yPlane[static_cast<size_t>(y + dy) * w + x + dx] = static_cast<uint8_t>(16 + ((66 * p[0] + 129 * p[1] + 25 * p[2] + 128) >> 8));
+                            yPlane[static_cast<size_t>(y + dy) * w + x + dx]
+                                = static_cast<uint8_t>(16 + ((66 * p[0] + 129 * p[1] + 25 * p[2] + 128) >> 8));
                             r += p[0];
                             g += p[1];
                             b += p[2];

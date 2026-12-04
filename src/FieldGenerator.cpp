@@ -71,7 +71,6 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
 }
 
 void FieldGenerator::addFieldAssets(pugi::xml_node& assetNode, const FieldConfig& fieldConfig, const std::string& meshDir) {
-
     // Grass and paint of the lines: a fine grain (1024 px for 0.75 m, so sharp also from the cameras
     // of the robots), tiled over the field, faint on the grass and fainter on the paint.
     for (auto [name, color, contrast] : {std::tuple{"grass", QColor(58, 128, 60), 0.18f}, std::tuple{"paint", QColor(232, 234, 230), 0.06f}}) {
@@ -95,7 +94,8 @@ std::string FieldGenerator::grainTexture(const std::string& name, const QColor& 
     // Made once, then reused (bump the version when the recipe changes)
     std::ostringstream key;
     key << "v2 " << name << " " << color.name().toStdString() << " " << contrast;
-    const std::string path = (std::filesystem::temp_directory_path() / ("circus_" + name + "_" + std::to_string(std::hash<std::string>{}(key.str())) + ".png")).string();
+    const std::string path
+        = (std::filesystem::temp_directory_path() / ("circus_" + name + "_" + std::to_string(std::hash<std::string>{}(key.str())) + ".png")).string();
     if (std::filesystem::exists(path))
         return path;
 
@@ -148,7 +148,6 @@ std::string FieldGenerator::grainTexture(const std::string& name, const QColor& 
 }
 
 void FieldGenerator::addFieldGeometries(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig) {
-
     // The field with its border
     pugi::xml_node ground = worldbodyNode.append_child("geom");
     ground.append_attribute("name") = "ground_plane";
@@ -175,13 +174,16 @@ void FieldGenerator::addLines(pugi::xml_node& worldbodyNode, const FieldConfig& 
     const float halfLength = field.width / 2.0f - line / 2.0f;
     const float halfWidth = field.height / 2.0f - line / 2.0f;
     std::vector<std::array<float, 4>> pieces = {
-        {-halfLength, halfWidth, halfLength, halfWidth},   {-halfLength, -halfWidth, halfLength, -halfWidth},
-        {-halfLength, -halfWidth, -halfLength, halfWidth}, {halfLength, -halfWidth, halfLength, halfWidth},
+        {-halfLength, halfWidth, halfLength, halfWidth},
+        {-halfLength, -halfWidth, halfLength, -halfWidth},
+        {-halfLength, -halfWidth, -halfLength, halfWidth},
+        {halfLength, -halfWidth, halfLength, halfWidth},
         {0.0f, -halfWidth, 0.0f, halfWidth},
     };
     for (float side : {-1.0f, 1.0f}) {
         // Goal and penalty areas, open on the goal line
-        for (auto [depth, span] : {std::pair{field.goal_area_width, field.goal_area_height}, std::pair{field.penalty_area_width, field.penalty_area_height}}) {
+        for (auto [depth, span] :
+             {std::pair{field.goal_area_width, field.goal_area_height}, std::pair{field.penalty_area_width, field.penalty_area_height}}) {
             const float goalLine = side * halfLength, inner = side * (halfLength - depth);
             pieces.push_back({goalLine, span / 2.0f, inner, span / 2.0f});
             pieces.push_back({goalLine, -span / 2.0f, inner, -span / 2.0f});
@@ -229,15 +231,15 @@ void FieldGenerator::addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& f
     // The goal is the free space between the posts (goalWidth), under the crossbar (goalHeight) and
     // behind the goal line (goalDepth). Posts and crossbar are as thick as the lines and stand on the
     // goal line; a thinner frame holds the net.
-    const float post = field.line_width / 2.0f;    // radius of posts and crossbar
-    const float frame = post / 2.0f;               // radius of the frame of the net
-    constexpr float strand = 0.003f;               // radius of the strands of the net
-    constexpr float mesh = 0.10f;                  // spacing of the strands
+    const float post = field.line_width / 2.0f;                      // radius of posts and crossbar
+    const float frame = post / 2.0f;                                 // radius of the frame of the net
+    constexpr float strand = 0.003f;                                 // radius of the strands of the net
+    constexpr float mesh = 0.10f;                                    // spacing of the strands
     const float goalLine = side * (field.width / 2.0f - post);       // axis of the posts
     const float back = goalLine + side * (post + field.goal_depth);  // the net at the back
-    const float postY = field.goal_width / 2.0f + post;               // axis of the posts
-    const float barZ = field.goal_height + post;                      // axis of the crossbar
-    const float bottom = goalLine + side * post;                      // where the net starts, behind the posts
+    const float postY = field.goal_width / 2.0f + post;              // axis of the posts
+    const float barZ = field.goal_height + post;                     // axis of the crossbar
+    const float bottom = goalLine + side * post;                     // where the net starts, behind the posts
 
     int count = 0;
     // A cylinder between two points; frame and posts collide, the strands are drawn only

@@ -3,7 +3,6 @@
 #include <mujoco/mujoco.h>
 
 #include <QThread>
-
 #include <memory>
 #include <vector>
 
