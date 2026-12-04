@@ -50,7 +50,9 @@ void SimulationViewport::fitField() {
     const mjtNum elevation = std::abs(cam->elevation) * M_PI / 180.0;
     const mjtNum forWidth = halfX / tanHalfFovX + halfY * std::cos(elevation);
     const mjtNum forHeight = halfY * std::sin(elevation) / tanHalfFovY + halfY * std::cos(elevation);
-    cam->distance = 1.02 * std::max(forWidth, forHeight);
+    fieldDistance = 1.02 * std::max(forWidth, forHeight);
+    if (!cameraMoved)
+        cam->distance = fieldDistance;  // until the user moves the camera, the whole field stays in view
 }
 
 void SimulationViewport::initializeGL() {
@@ -73,8 +75,7 @@ void SimulationViewport::resizeGL(int w, int h) {
     height = int(h * frameBufferFactor);
     // The view renders offscreen too (see paintGL): the buffer fits it and the robot cameras
     mjr_resizeOffscreen(std::max(width, camerasWidth), std::max(height, camerasHeight), context);
-    if (!cameraMoved)
-        fitField();  // until the user moves the camera, the whole field stays in view
+    fitField();
 }
 
 void SimulationViewport::paintGL() {
@@ -119,7 +120,9 @@ void SimulationViewport::renderCameras() {
 void SimulationViewport::wheelEvent(QWheelEvent* event) {
     // Each notch (120) brings the camera 15% closer, or takes it 15% farther
     cameraMoved = true;
-    cam->distance = std::clamp(cam->distance * std::pow(0.85, event->angleDelta().y() / 120.0), 0.3, 100.0);
+    // Out to kMaxZoomOut times the distance that shows the whole field
+    constexpr mjtNum kMaxZoomOut = 1.5;
+    cam->distance = std::clamp(cam->distance * std::pow(0.85, event->angleDelta().y() / 120.0), 0.3, kMaxZoomOut * fieldDistance);
 }
 
 void SimulationViewport::mousePressEvent(QMouseEvent* event) {

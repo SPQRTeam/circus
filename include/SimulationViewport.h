@@ -42,7 +42,8 @@ class SimulationViewport : public QOpenGLWidget {
         /// Renders every robot camera offscreen, if the simulation asked for new frames. Needs the GL context current.
         void renderCameras();
 
-        /// Sets the distance of the camera so that the whole field is in view.
+        /// Computes fieldDistance, the distance of the camera that shows the whole field, and moves the camera
+        /// there if the user has not moved it.
         void fitField();
 
         /**
@@ -61,6 +62,7 @@ class SimulationViewport : public QOpenGLWidget {
         int camerasWidth = 0, camerasHeight = 0;  // offscreen size the robot cameras need
         bool camerasEnabled_ = true;
         bool cameraMoved = false;  // by the user: the view is not fitted to the field anymore
+        mjtNum fieldDistance = 100.0;  // set by fitField
         QPointF lastMousePosition;
         mjtMouse mouseAction = mjMOUSE_NONE;
 

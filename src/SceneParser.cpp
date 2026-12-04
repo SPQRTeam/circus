@@ -208,8 +208,8 @@ string SceneParser::buildMuJoCoXml() {
     xml_node texture = asset.append_child("texture");
     texture.append_attribute("type") = "skybox";
     texture.append_attribute("builtin") = "gradient";
-    texture.append_attribute("rgb1") = "0.78 0.86 0.95";
-    texture.append_attribute("rgb2") = "0.60 0.65 0.71";
+    texture.append_attribute("rgb1") = "1.0 1.0 1.0";
+    texture.append_attribute("rgb2") = "0.8 0.8 0.8";
     texture.append_attribute("width") = "512";
     texture.append_attribute("height") = "512";
 

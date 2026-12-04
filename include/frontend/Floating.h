@@ -28,7 +28,7 @@ void paint(QPainter& p, const QRectF& body, Fill fill) {
     // Soft shadow: rings growing out of the body, fading
     p.setPen(Qt::NoPen);
     for (int i = kShadow; i > 0; --i) {
-        p.setBrush(QColor(0, 0, 0, 4 + 3 * (kShadow - i) / 2));
+        p.setBrush(QColor(0, 0, 0, 2 + (kShadow - i)));
         p.drawRoundedRect(body.adjusted(-i, -i + 2, i, i + 2), kRadius + i, kRadius + i);
     }
     QPainterPath shape;
