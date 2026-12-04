@@ -56,7 +56,7 @@ class SimulationViewport : public QOpenGLWidget {
         /// Ends the drag of a body, if any: the next mouse move acts on the view again.
         void releasePerturbation();
 
-        /// Moves the dragged body to the pose of the perturbation and stops its root. Needs dataMutex.
+        /// Holds the dragged body at the pose of the perturbation (see MujocoContext::held). Needs dataMutex.
         void applyPerturbation();
 
         int camerasWidth = 0, camerasHeight = 0;  // offscreen size the robot cameras need
@@ -66,6 +66,7 @@ class SimulationViewport : public QOpenGLWidget {
         QPointF lastMousePosition;
         mjtMouse mouseAction = mjMOUSE_NONE;
 
+        MujocoContext& mujoco;
         mjModel* model;
         mjData* data;
         std::mutex& dataMutex;  // MujocoContext::mutex

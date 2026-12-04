@@ -2,7 +2,7 @@
     <worldbody>
 
         <!-- Trunk -->
-        <body name="Trunk" pos="0 0 1.68">
+        <body name="Trunk" pos="0 0 0.68">
             <freejoint/>
             <inertial pos="0.055138 -1.42184e-06 0.105043" quat="0.999959 1.39867e-05 -0.00902028 -1.39205e-05" mass="11.7016" diaginertia="0.0915734 0.0768118 0.0556067"/>
 

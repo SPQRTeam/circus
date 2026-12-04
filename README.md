@@ -75,8 +75,7 @@ teams:
     players:
       - type: Booster-T1        # Booster-T1 | Booster-T2 | Booster-K1
         number: 1               # jersey number
-        position: [-3.0, 0.0, 0.68]
-        orientation: [0.0, 0.0, 0.0]
+        pose: [-3.0, 0.0, 0.0]  # x, y [m], theta [rad]; the robot stands at its own height
 ```
 
 **\<fieldsDir\>/\<field\>.yaml**: field dimensions [m]: `width`, `height`, `centerRadius`, `goalAreaWidth`,

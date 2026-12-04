@@ -17,7 +17,8 @@
 namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)
-    : model(mujContext.model), data(mujContext.data), dataMutex(mujContext.mutex), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
+    : mujoco(mujContext),
+      model(mujContext.model), data(mujContext.data), dataMutex(mujContext.mutex), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
     setFocusPolicy(Qt::ClickFocus);  // keys reach the view once clicked, as they did its window
 
     timer = new QTimer(this);
@@ -141,15 +142,22 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
             pert.select = selectedRobot;
             mjv_initPerturb(model, data, scene, &pert);
 
+            // Held still, whatever its motors do (a robot keeps walking), and lifted a little above the
+            // height it spawned at (a robot: the one it stands at), so that its feet clear the field; it
+            // falls back down when released
+            constexpr mjtNum kLift = 0.10;
+            mujoco.held.body = selectedRobot;
+            mujoco.held.qpos.assign(data->qpos, data->qpos + model->nq);
+            dragPlaneZ = model->body_pos[selectedRobot * 3 + 2] + kLift;
+            pert.refpos[2] = dragPlaneZ;
+            applyPerturbation();
+
             if (event->modifiers() & Qt::ShiftModifier) {
                 pert.active = mjPERT_ROTATE;
                 mouseAction = mjMOUSE_ROTATE_V;  // use rotate mouse action when moving
             } else {
                 pert.active = mjPERT_TRANSLATE;
                 mouseAction = mjMOUSE_MOVE_H;  // use horizontal-plane move when moving
-
-                // Store the Z height of the object for planar dragging
-                dragPlaneZ = data->xpos[selectedRobot * 3 + 2];
 
                 // Compute the offset from click point to object center
                 mjtNum clickPos[3];
@@ -194,6 +202,10 @@ void SimulationViewport::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void SimulationViewport::releasePerturbation() {
+    {
+        std::lock_guard<std::mutex> lock(dataMutex);
+        mujoco.held.body = -1;
+    }
     mouseAction = mjMOUSE_NONE;
     selectedRobot = -1;
     pert.select = 0;
@@ -201,11 +213,9 @@ void SimulationViewport::releasePerturbation() {
 }
 
 void SimulationViewport::applyPerturbation() {
-    mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
-    // The pose is set directly: stop the root as well, or it flies off with the velocity it had
-    const int joint = model->body_jntadr[pert.select];
-    if (joint >= 0 && model->jnt_type[joint] == mjJNT_FREE)
-        mju_zero(data->qvel + model->jnt_dofadr[joint], 6);
+    mju_copy3(mujoco.held.pos, pert.refpos);
+    mju_copy4(mujoco.held.quat, pert.refquat);
+    mujoco.applyHeld();
 }
 
 void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {

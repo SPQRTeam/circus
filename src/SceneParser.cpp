@@ -98,18 +98,11 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
                                (robotNumber == 1) ? "Goalkeeper" :
                                (robotNumber == 2) ? "Defender" :
                                                     "Striker";
-            Vector3d pos = Vector3d::Zero();
-            Vector3d ori = Vector3d::Zero();
-
-            if (robotNode["position"]) {
-                for (int i = 0; i < 3; ++i)
-                    pos[i] = robotNode["position"][i].as<double>();
-            }
-
-            if (robotNode["orientation"]) {
-                for (int i = 0; i < 3; ++i)
-                    ori[i] = robotNode["orientation"][i].as<double>();
-            }
+            // pose: [x, y, theta] on the field; the height is the robot's own (see buildRobotInstance)
+            if (!robotNode["pose"] || robotNode["pose"].size() != 3)
+                throw runtime_error("Robot " + robotName + ": missing pose [x, y, theta]");
+            const Vector3d pos(robotNode["pose"][0].as<double>(), robotNode["pose"][1].as<double>(), 0.0);
+            const Vector3d ori(0.0, 0.0, robotNode["pose"][2].as<double>());
 
             shared_ptr<Robot> robot = RobotManager::instance().create(robotName, robotType, robotNumber, pos, ori, teamName, teamSpec, robotRole);
 
@@ -311,14 +304,15 @@ void SceneParser::buildRobotInstance(const shared_ptr<Robot>& robotSpec, xml_nod
 
     xml_node robotNode = *worldbodyModel.begin();
 
-    std::ostringstream posStream;
-    posStream << robotSpec->initPosition.x() << " " << robotSpec->initPosition.y() << " " << robotSpec->initPosition.z();
+    // The height of the trunk in instance.xml is the one the robot stands at: it spawns there
     xml_attribute posAttr = robotNode.attribute("pos");
-    if (posAttr) {
-        posAttr.set_value(posStream.str().c_str());
-    } else {
-        robotNode.append_attribute("pos") = posStream.str().c_str();
-    }
+    double x, y, z;
+    if (!posAttr || !(std::istringstream(posAttr.value()) >> x >> y >> z))
+        throw runtime_error(instancePath.string() + ": the trunk needs pos=\"0 0 <standing height>\"");
+    robotSpec->initPosition.z() = z;
+    std::ostringstream posStream;
+    posStream << robotSpec->initPosition.x() << " " << robotSpec->initPosition.y() << " " << z;
+    posAttr.set_value(posStream.str().c_str());
 
     std::ostringstream oriStream;
     oriStream << robotSpec->initOrientation.x() << " " << robotSpec->initOrientation.y() << " " << robotSpec->initOrientation.z();

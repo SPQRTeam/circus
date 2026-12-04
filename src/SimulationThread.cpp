@@ -8,7 +8,8 @@
 namespace spqr {
 
 SimulationThread::SimulationThread(MujocoContext& mujContext, const std::vector<std::unique_ptr<Plugin>>& plugins)
-    : model_(mujContext.model), data_(mujContext.data), dataMutex_(mujContext.mutex), plugins_(plugins), running_(true), paused_(false) {
+    : mujContext_(mujContext),
+      model_(mujContext.model), data_(mujContext.data), dataMutex_(mujContext.mutex), plugins_(plugins), running_(true), paused_(false) {
     RobotManager::instance().setAreAllRobotsReadyCallback([this]() { emit allRobotsReadySignal(); });
 }
 
@@ -91,6 +92,7 @@ void SimulationThread::run() {
                     mj_step1(model_, data_);
                     RobotManager::instance().applyCommands();
                     mj_step2(model_, data_);
+                    mujContext_.applyHeld();  // a robot held by the mouse ignores its own motors
                     RobotManager::instance().update();
                     for (const std::unique_ptr<Plugin>& plugin : plugins_)
                         plugin->step();

@@ -34,6 +34,7 @@ class SimulationThread : public QThread {
         void allRobotsReadySignal();
 
     private:
+        MujocoContext& mujContext_;
         const mjModel* model_;
         mjData* data_;
         std::mutex& dataMutex_;  // MujocoContext::mutex
