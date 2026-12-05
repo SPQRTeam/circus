@@ -158,7 +158,9 @@ void FieldGenerator::addFieldGeometries(pugi::xml_node& worldbodyNode, const Fie
     ground.append_attribute("pos") = "0 0 0.001";
     ground.append_attribute("material") = "grass_mat";
     ground.append_attribute("condim") = "3";
-    ground.append_attribute("friction") = "0.01 0.01 0.01";
+    // No rolling friction: MuJoCo takes the larger of the two geoms', and the ball sets its own (see addBall).
+    // The robots' geoms have a higher priority, so their contacts use only their own values.
+    ground.append_attribute("friction") = "0.01 0.01 0";
 
     addLines(worldbodyNode, fieldConfig);
 
@@ -242,10 +244,11 @@ void FieldGenerator::addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& f
     const float bottom = goalLine + side * post;                     // where the net starts, behind the posts
 
     int count = 0;
-    // A cylinder between two points; frame and posts collide, the strands are drawn only
-    auto tube = [&](float x1, float y1, float z1, float x2, float y2, float z2, float radius, const char* rgba, bool collides) {
+    // A cylinder between two points; frame and posts collide, the strands are drawn only. Numbered unless named.
+    auto tube = [&](float x1, float y1, float z1, float x2, float y2, float z2, float radius, const char* rgba, bool collides,
+                    const std::string& suffix = "") {
         pugi::xml_node geom = worldbodyNode.append_child("geom");
-        geom.append_attribute("name") = (name + "_" + std::to_string(count++)).c_str();
+        geom.append_attribute("name") = (name + "_" + (suffix.empty() ? std::to_string(count++) : suffix)).c_str();
         geom.append_attribute("type") = "cylinder";
         std::ostringstream fromTo;
         fromTo << x1 << " " << y1 << " " << z1 << " " << x2 << " " << y2 << " " << z2;
@@ -260,8 +263,9 @@ void FieldGenerator::addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& f
 
     // Posts (up to the top of the crossbar) and crossbar
     constexpr const char* white = "0.92 0.92 0.92 1";
+    // The posts are named as the Oracle looks for them: left is +y
     for (float y : {-postY, postY})
-        tube(goalLine, y, 0.0f, goalLine, y, barZ + post, post, white, true);
+        tube(goalLine, y, 0.0f, goalLine, y, barZ + post, post, white, true, y > 0.0f ? "left_post" : "right_post");
     tube(goalLine, -postY, barZ, goalLine, postY, barZ, post, white, true);
 
     // Frame: back posts, bars on the ground and at the height of the crossbar
@@ -377,7 +381,10 @@ void FieldGenerator::addBall(pugi::xml_node& assetNode, pugi::xml_node& worldbod
     ballGeom.append_attribute("size") = std::to_string(ballRadius).c_str();
     ballGeom.append_attribute("group") = "3";
     ballGeom.append_attribute("condim") = "6";
-    ballGeom.append_attribute("friction") = "0.8 0.005 0.0005";  // sliding, torsional, rolling
+    // Rolling friction so that the ball slows down like the real one, kRollingDecel: a shell rolling on a plane
+    // slows down by 3 * mu * g / (5 * r)
+    const float rolling = 5.f * ballRadius * kRollingDecel / (3.f * 9.81f);
+    ballGeom.append_attribute("friction") = ("0.8 0.005 " + std::to_string(rolling)).c_str();  // sliding, torsional, rolling
 
     pugi::xml_node ballVisual = ballBody.append_child("geom");
     ballVisual.append_attribute("name") = "ball_visual";

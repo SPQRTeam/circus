@@ -29,6 +29,8 @@ class FieldGenerator {
 
     private:
         static constexpr float kBorder = 1.0f;  // [m] grass around the lines: the scene ends there
+        // [m/s^2] rolling deceleration of the real ball, measured by the team (frictionDecel in maximus' ball_model.yaml)
+        static constexpr float kRollingDecel = 0.26f;
 
         /**
          * Add field assets (grass and paint materials) to the asset node
