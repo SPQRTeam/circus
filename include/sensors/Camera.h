@@ -56,6 +56,10 @@ class Camera : public Sensor {
                 depth.resize(pixels * sizeof(float));
             else
                 throw std::runtime_error("Unsupported depth encoding for " + cameraName + ": " + depthEncoding);
+            rgbBytes = rgb.size();
+            depthBytes = depth.size();
+            backRgb.resize(rgbBytes);
+            backDepth.resize(depthBytes);
             rawRgb.resize(pixels * 3);
             rawDepth.resize(pixels);
             mjv_defaultScene(&scene);
@@ -93,7 +97,6 @@ class Camera : public Sensor {
             const float znear = static_cast<float>(mujContext->model->vis.map.znear) * extent;
             const float zfar = static_cast<float>(mujContext->model->vis.map.zfar) * extent;
 
-            std::lock_guard<std::mutex> lock(frameMutex);
             // OpenGL rows go bottom to top: row y of the image is row h - 1 - y of the buffers
             for (int y = 0; y < h; ++y) {
                 const int src = (h - 1 - y) * w;
@@ -101,17 +104,21 @@ class Camera : public Sensor {
                     const float metres = znear * zfar / (zfar - rawDepth[src + x] * (zfar - znear));
                     const size_t i = static_cast<size_t>(y) * w + x;
                     if (depthEncoding == "32FC1") {
-                        std::memcpy(&depth[i * sizeof(float)], &metres, sizeof(float));
+                        std::memcpy(&backDepth[i * sizeof(float)], &metres, sizeof(float));
                     } else {  // millimetres, saturating at ~65 m
                         const uint16_t millimetres = static_cast<uint16_t>(std::clamp(metres * 1000.f, 0.f, 65535.f));
-                        std::memcpy(&depth[i * sizeof(uint16_t)], &millimetres, sizeof(uint16_t));
+                        std::memcpy(&backDepth[i * sizeof(uint16_t)], &millimetres, sizeof(uint16_t));
                     }
                 }
                 if (rgbEncoding == "rgb8")
-                    std::memcpy(&rgb[static_cast<size_t>(y) * w * 3], &rawRgb[static_cast<size_t>(src) * 3], w * 3);
+                    std::memcpy(&backRgb[static_cast<size_t>(y) * w * 3], &rawRgb[static_cast<size_t>(src) * 3], w * 3);
             }
             if (rgbEncoding == "nv12")
                 encodeNv12();
+
+            std::lock_guard<std::mutex> lock(frameMutex);
+            rgb.swap(backRgb);
+            depth.swap(backDepth);
             fresh = true;
         }
 
@@ -142,17 +149,17 @@ class Camera : public Sensor {
 
         /// Size in bytes of what copyNewFrames writes.
         size_t framesBytes() const {
-            return rgb.size() + depth.size();
+            return rgbBytes + depthBytes;
         }
 
         /// Shape and encoding of the colour frame.
         ImageMeta rgbMeta() const {
-            return meta(rgbEncoding, rgbEncoding == "nv12" ? w : w * 3, rgb.size());
+            return meta(rgbEncoding, rgbEncoding == "nv12" ? w : w * 3, rgbBytes);
         }
 
         /// Shape and encoding of the depth frame.
         ImageMeta depthMeta() const {
-            return meta(depthEncoding, static_cast<uint32_t>(depth.size() / h), depth.size());
+            return meta(depthEncoding, static_cast<uint32_t>(depthBytes / h), depthBytes);
         }
 
         int getWidth() const {
@@ -178,10 +185,10 @@ class Camera : public Sensor {
             return m;
         }
 
-        // rawRgb (bottom to top) to nv12 in rgb: full resolution Y plane, then interleaved U, V at half
+        // rawRgb (bottom to top) to nv12 in backRgb: full resolution Y plane, then interleaved U, V at half
         // resolution (one pair per 2x2 block), BT.601 limited range like the Booster camera stack.
         void encodeNv12() {
-            uint8_t* yPlane = rgb.data();
+            uint8_t* yPlane = backRgb.data();
             uint8_t* uvPlane = yPlane + static_cast<size_t>(w) * h;
             auto pixel = [&](int x, int y) { return &rawRgb[(static_cast<size_t>(h - 1 - y) * w + x) * 3]; };
             for (int y = 0; y < h; y += 2) {
@@ -215,6 +222,10 @@ class Camera : public Sensor {
         std::vector<float> rawDepth;
         std::vector<uint8_t> rgb;  // published frames, in their encodings, guarded by frameMutex
         std::vector<uint8_t> depth;
+        std::vector<uint8_t> backRgb;
+        std::vector<uint8_t> backDepth;
+        size_t rgbBytes = 0;
+        size_t depthBytes = 0;
         bool fresh = false;  // rendered since the last copyNewFrames, guarded by frameMutex
         std::atomic<uint64_t> framesPublished_{0};
         mutable std::mutex frameMutex;
