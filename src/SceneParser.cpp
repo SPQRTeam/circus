@@ -21,69 +21,31 @@ using namespace pugi;
 using namespace std;
 namespace spqr {
 
-SceneParser::SceneParser(const string& yamlPath) {
+SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
     sceneRoot = YAML::LoadFile(yamlPath);
+    scene.simulationConfig.configDir = configDir;
 
-    // Load simulation config
-    if (!sceneRoot["simulation_config"])
-        throw runtime_error("Scene missing 'simulation_config' entry.");
-
-    // Simulation configs are owned by maximus (src/app/sim/simulation_configs). Resolve them from
-    // the framework tree (FRAMEWORK_PATH / PIXI_PROJECT_ROOT) so circus and maximus stay in sync,
-    // falling back to circus' own resources for standalone use.
-    string simConfigName = sceneRoot["simulation_config"].as<string>();
-    const string simConfigFileName = simConfigName + ".yaml";
-    filesystem::path simConfigPath;
-    const char* fwkRoot = std::getenv("FRAMEWORK_PATH") ? std::getenv("FRAMEWORK_PATH") : std::getenv("PIXI_PROJECT_ROOT");
-    if (fwkRoot) {
-        filesystem::path maximusSimConfigPath = filesystem::path(fwkRoot) / "src" / "app" / "sim" / "simulation_configs" / simConfigFileName;
-        if (filesystem::exists(maximusSimConfigPath))
-            simConfigPath = maximusSimConfigPath;
-    }
-    if (simConfigPath.empty())
-        simConfigPath = filesystem::path(PROJECT_ROOT) / "resources" / "config" / "simulation_configs" / simConfigFileName;
-
+    const filesystem::path simConfigPath = filesystem::path(configDir) / "simulation.yaml";
     if (!filesystem::exists(simConfigPath))
         throw runtime_error("Simulation config file does not exist: " + simConfigPath.string());
 
     YAML::Node simConfigRoot = YAML::LoadFile(simConfigPath.string());
 
-    // Load simulation settings
-    if (simConfigRoot["simulation"]) {
-        const YAML::Node& simNode = simConfigRoot["simulation"];
-        scene.simulationConfig.simulation.max_simulation_time = simNode["max_simulation_time"].as<int>(-1);
-    }
+    // Plugins enabled for this simulation (plugins/<name>)
+    for (const auto& plugin : simConfigRoot["plugins"])
+        if (plugin.second.as<bool>())
+            scene.simulationConfig.plugins.push_back(plugin.first.as<string>());
+    scene.simulationConfig.settings = simConfigRoot;
 
-    // Load game configuration
-    if (simConfigRoot["game"]) {
-        const YAML::Node& gameNode = simConfigRoot["game"];
-        scene.simulationConfig.game.field = gameNode["field"].as<string>("fieldAdultSize");
-        scene.simulationConfig.game.game_state_logging = gameNode["game_state_logging"].as<bool>(true);
-        scene.simulationConfig.game.game_state_logging_path = gameNode["game_state_logging_path"].as<string>("game_state.log");
-        scene.simulationConfig.game.game_state_logging_interval = gameNode["game_state_logging_interval"].as<float>(1.0f);
-        scene.simulationConfig.game.game_duration = gameNode["game_duration"].as<int>(600);
-        scene.simulationConfig.game.automatic_restart = gameNode["automatic_restart"].as<bool>(true);
-        scene.simulationConfig.game.initial_phase_duration = gameNode["initial_phase_duration"].as<int>(30);
-        scene.simulationConfig.game.ready_phase_duration = gameNode["ready_phase_duration"].as<int>(45);
-        scene.simulationConfig.game.set_phase_duration = gameNode["set_phase_duration"].as<int>(10);
-        scene.simulationConfig.game.kickoff_subphase_duration = gameNode["kickoff_subphase_duration"].as<int>(10);
-        scene.simulationConfig.game.other_subphase_duration = gameNode["other_subphase_duration"].as<int>(30);
-        scene.simulationConfig.game.first_kickoff_team = gameNode["first_kickoff_team"].as<string>("red");
-        scene.simulationConfig.game.penalty_duration = gameNode["penalty_duration"].as<int>(45);
-    }
-
-    // Field configs are owned by maximus (src/app/config/fields). Resolve them from the
-    // framework tree (FRAMEWORK_PATH / PIXI_PROJECT_ROOT) so circus and maximus stay in sync,
-    // falling back to circus' own resources for standalone use.
-    const string fieldFileName = scene.simulationConfig.game.field + ".yaml";
-    filesystem::path fieldPath;
-    if (fwkRoot) {
-        filesystem::path maximusFieldPath = filesystem::path(fwkRoot) / "src" / "app" / "config" / "fields" / fieldFileName;
-        if (filesystem::exists(maximusFieldPath))
-            fieldPath = maximusFieldPath;
-    }
-    if (fieldPath.empty())
-        fieldPath = filesystem::path(PROJECT_ROOT) / "resources" / "config" / "fields" / fieldFileName;
+    // deploy.field names the field once, for circus and for the robots
+    if (!simConfigRoot["deploy"] || !simConfigRoot["deploy"]["field"])
+        throw runtime_error(simConfigPath.string() + ": missing deploy.field");
+    scene.simulationConfig.fieldName = simConfigRoot["deploy"]["field"].as<string>();
+    // fieldsDir: where the field files are, relative to simulation.yaml
+    if (!simConfigRoot["fieldsDir"])
+        throw runtime_error(simConfigPath.string() + ": missing fieldsDir");
+    const filesystem::path fieldPath
+        = filesystem::path(configDir) / simConfigRoot["fieldsDir"].as<string>() / (scene.simulationConfig.fieldName + ".yaml");
     if (!filesystem::exists(fieldPath))
         throw runtime_error("Field config file does not exist: " + fieldPath.string());
 
@@ -137,18 +99,11 @@ SceneParser::SceneParser(const string& yamlPath) {
                                (robotNumber == 1) ? "Goalkeeper" :
                                (robotNumber == 2) ? "Defender" :
                                                     "Striker";
-            Vector3d pos = Vector3d::Zero();
-            Vector3d ori = Vector3d::Zero();
-
-            if (robotNode["position"]) {
-                for (int i = 0; i < 3; ++i)
-                    pos[i] = robotNode["position"][i].as<double>();
-            }
-
-            if (robotNode["orientation"]) {
-                for (int i = 0; i < 3; ++i)
-                    ori[i] = robotNode["orientation"][i].as<double>();
-            }
+            // pose: [x, y, theta] on the field; the height is the robot's own (see buildRobotInstance)
+            if (!robotNode["pose"] || robotNode["pose"].size() != 3)
+                throw runtime_error("Robot " + robotName + ": missing pose [x, y, theta]");
+            const Vector3d pos(robotNode["pose"][0].as<double>(), robotNode["pose"][1].as<double>(), 0.0);
+            const Vector3d ori(0.0, 0.0, robotNode["pose"][2].as<double>());
 
             shared_ptr<Robot> robot = RobotManager::instance().create(robotName, robotType, robotNumber, pos, ori, teamName, teamSpec, robotRole);
 
@@ -218,7 +173,11 @@ string SceneParser::buildMuJoCoXml() {
     option.append_attribute("tolerance") = "1e-10";
     option.append_attribute("solver") = "Newton";
     option.append_attribute("jacobian") = "dense";
-    option.append_attribute("cone") = "pyramidal";
+    // Elliptic friction cones, with friction 100 times stiffer than the normal force (impratio): with the
+    // defaults, a foot slides at a speed proportional to any sideways force, however far from the friction
+    // limit, and a robot standing still with its feet pushed apart (the T2) slowly does the splits
+    option.append_attribute("cone") = "elliptic";
+    option.append_attribute("impratio") = "100";
     // option.append_attribute("gravity") = "0 0 -9.81";
 
     xml_node compiler = mujoco.append_child("compiler");
@@ -230,12 +189,12 @@ string SceneParser::buildMuJoCoXml() {
     FieldGenerator::appendFieldToMuJoCo(mujoco, scene.simulationConfig.field, meshDir);
 
     xml_node visual = mujoco.append_child("visual");
-    xml_node map = visual.append_child("quality");
-    // map.append_attribute("shadowsize") = "0";
-    // The headlight follows the camera; it is kept dim so that it only lifts the shadows.
+    // Lighting: neutral, the one the robot colours are matched to (the T2's against the renders of its
+    // reference model). The headlight follows the camera: lighting the meshes from the viewer, it
+    // shades them towards their outline, which gives them their volume.
     xml_node headlight = visual.append_child("headlight");
-    headlight.append_attribute("ambient") = "0.15 0.15 0.15";
-    headlight.append_attribute("diffuse") = "0.3 0.3 0.3";
+    headlight.append_attribute("ambient") = "0.12 0.12 0.12";
+    headlight.append_attribute("diffuse") = "0.6 0.6 0.6";
     headlight.append_attribute("specular") = "0 0 0";
 
     for (const string& robotType : robotTypes)
@@ -243,12 +202,12 @@ string SceneParser::buildMuJoCoXml() {
 
     xml_node asset = mujoco.append_child("asset");
 
-    // TODO: This could be parametrized as well. Kinda useless.
+    // Sky: light blue-gray above, darker towards the horizon
     xml_node texture = asset.append_child("texture");
     texture.append_attribute("type") = "skybox";
     texture.append_attribute("builtin") = "gradient";
-    texture.append_attribute("rgb1") = "1 1 1";
-    texture.append_attribute("rgb2") = "1 1 1";
+    texture.append_attribute("rgb1") = "1.0 1.0 1.0";
+    texture.append_attribute("rgb2") = "0.8 0.8 0.8";
     texture.append_attribute("width") = "512";
     texture.append_attribute("height") = "512";
 
@@ -256,17 +215,16 @@ string SceneParser::buildMuJoCoXml() {
     xml_node actuator = mujoco.append_child("actuator");
     xml_node sensor = mujoco.append_child("sensor");
 
-    // A directional light from above shades the meshes. The ambient part is kept low because it
-    // adds up with the headlight: with an almost full ambient light, light materials (the T2 is
-    // almost white) saturate to a flat white.
+    // A single sun, a little slanted so that the sides of the robots are not all alike, without
+    // shadows: they cost a render of the scene from the light for every view, robot cameras included.
     xml_node light = worldbody.append_child("light");
-    light.append_attribute("ambient") = "0.3 0.3 0.3";
-    light.append_attribute("diffuse") = "0.6 0.6 0.6";
-    light.append_attribute("specular") = "0.1 0.1 0.1";
-    light.append_attribute("pos") = "0 0 50";
-    light.append_attribute("dir") = "0 0 -1";
+    light.append_attribute("pos") = "0 0 30";
+    light.append_attribute("dir") = "0.25 0.15 -1";
     light.append_attribute("directional") = "true";
     light.append_attribute("castshadow") = "false";
+    light.append_attribute("ambient") = "0.28 0.28 0.28";
+    light.append_attribute("diffuse") = "0.7 0.7 0.7";
+    light.append_attribute("specular") = "0.2 0.2 0.2";
 
     // Add obstacles to the scene
     addObstaclesToMuJoCo(worldbody);
@@ -351,14 +309,15 @@ void SceneParser::buildRobotInstance(const shared_ptr<Robot>& robotSpec, xml_nod
 
     xml_node robotNode = *worldbodyModel.begin();
 
-    std::ostringstream posStream;
-    posStream << robotSpec->initPosition.x() << " " << robotSpec->initPosition.y() << " " << robotSpec->initPosition.z();
+    // The height of the trunk in instance.xml is the one the robot stands at: it spawns there
     xml_attribute posAttr = robotNode.attribute("pos");
-    if (posAttr) {
-        posAttr.set_value(posStream.str().c_str());
-    } else {
-        robotNode.append_attribute("pos") = posStream.str().c_str();
-    }
+    double x, y, z;
+    if (!posAttr || !(std::istringstream(posAttr.value()) >> x >> y >> z))
+        throw runtime_error(instancePath.string() + ": the trunk needs pos=\"0 0 <standing height>\"");
+    robotSpec->initPosition.z() = z;
+    std::ostringstream posStream;
+    posStream << robotSpec->initPosition.x() << " " << robotSpec->initPosition.y() << " " << z;
+    posAttr.set_value(posStream.str().c_str());
 
     std::ostringstream oriStream;
     oriStream << robotSpec->initOrientation.x() << " " << robotSpec->initOrientation.y() << " " << robotSpec->initOrientation.z();

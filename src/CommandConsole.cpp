@@ -4,11 +4,8 @@
 #include <cmath>
 #include <sstream>
 
-#include "GameControllerActions.h"
 #include "SceneParser.h"
 #include "Team.h"
-
-using namespace RoboCup;
 
 namespace spqr {
 
@@ -18,44 +15,6 @@ std::string toLower(const std::string& str) {
     std::string result = str;
     std::transform(result.begin(), result.end(), result.begin(), ::tolower);
     return result;
-}
-
-// Finds the side of the official GameController that a team name refers to. Only the first team
-// (ours) is shown, the second one is invisible to the referee.
-bool sideOf(const std::string& teamName, Side& side) {
-    std::vector<std::shared_ptr<Team>> teams = TeamManager::instance().getTeams();
-    if (!teams.empty() && toLower(teams[0]->name) == teamName) {
-        side = Side::home;
-        return true;
-    }
-    if (teams.size() > 1 && toLower(teams[1]->name) == teamName) {
-        side = Side::away;
-        return true;
-    }
-    return false;
-}
-
-bool penaltyCallOf(const std::string& name, PenaltyCall& call) {
-    static const std::map<std::string, PenaltyCall> calls = {
-        {"leaving_the_field", PenaltyCall::leavingTheField},
-        {"pushing", PenaltyCall::pushing},
-        {"illegal_position", PenaltyCall::illegalPosition},
-        {"incapable_robot", PenaltyCall::incapableRobot},
-        {"motion_in_set", PenaltyCall::motionInSet},
-        {"motion_in_stop", PenaltyCall::motionInStop},
-        {"ball_holding", PenaltyCall::ballHolding},
-        {"local_game_stuck", PenaltyCall::localGameStuck},
-        {"pick_up", PenaltyCall::requestForPickUp},
-        {"arms_hands", PenaltyCall::playingWithArmsHands},
-        {"yellow", PenaltyCall::caution},
-        {"red", PenaltyCall::sendOff},
-    };
-    auto found = calls.find(name);
-    if (found == calls.end()) {
-        return false;
-    }
-    call = found->second;
-    return true;
 }
 
 }  // namespace
@@ -71,22 +30,9 @@ void CommandConsole::bindMujoco(MujocoContext* mujContext) {
 
 std::map<std::string, std::string> CommandConsole::availableCommands() const {
     return {
-        {"ready", "Start the kick-off: ready"},
-        {"set", "Wait for the set play: set"},
-        {"playing", "Free the set play: playing"},
-        {"finish", "Finish the half: finish"},
-        {"kickin", "Throw-in for a team: kickin <team>"},
-        {"cornerkick", "Corner kick for a team: cornerkick <team>"},
-        {"goalkick", "Goal kick for a team: goalkick <team>"},
-        {"penaltykick", "Penalty kick for a team: penaltykick <team>"},
-        {"pushingfreekick", "Direct free kick for a team: pushingfreekick <team>"},
         {"mvr", "Move robot command: mvr <team> <robot_id> <x> <y> <theta> [m, m, deg]"},
         {"mvb", "Move ball command: mvb <x> <y> [m, m]"},
         {"shootb", "Shoot ball command: shootb <x> <y> <speed> <direction> [m, m, m/s, deg]"},
-        {"penalize", "Penalize robot command: penalize <team> <robot_id> <penalty_type>. Penalty types: leaving_the_field, pushing, "
-                     "illegal_position, incapable_robot, motion_in_set, motion_in_stop, ball_holding, local_game_stuck, pick_up, "
-                     "arms_hands, yellow, red"},
-        {"unpenalize", "Unpenalize robot command: unpenalize <team> <robot_id>"},
     };
 }
 
@@ -103,6 +49,10 @@ std::string CommandConsole::handleCommand(std::string command) {
     if (!isCommandValid(command)) {
         return "Unknown command: " + command;
     }
+    if (!mujContext_) {
+        return "No scene loaded";
+    }
+    std::lock_guard<std::mutex> lock(mujContext_->mutex);  // every command moves a body
 
     if (command.rfind("mvr", 0) == 0) {
         std::istringstream iss(command);
@@ -123,72 +73,14 @@ std::string CommandConsole::handleCommand(std::string command) {
         return handleMoveBall(x, y);
     }
 
-    if (command.rfind("shootb", 0) == 0) {
-        std::istringstream iss(command);
-        std::string cmd;
-        double x, y, speed, direction;
-        if (!(iss >> cmd >> x >> y >> speed >> direction)) {
-            return "Invalid shootb command format. Usage: shootb <x> <y> <speed> <direction>";
-        }
-        return handleShootBall(x, y, speed, direction);
-    }
-
-    return handleReferee(command);
-}
-
-std::string CommandConsole::handleReferee(const std::string& command) {
+    // shootb
     std::istringstream iss(command);
-    std::string cmd, team, arg;
-    iss >> cmd;
-
-    if (cmd == "ready" || cmd == "set" || cmd == "playing" || cmd == "finish") {
-        RoboCupGameControlData data{};
-        GameControllerBridge::instance().readControlData(data, true);
-        GameControllerAction action = cmd == "ready"   ? gcaction::kickOff(data) :
-                                      cmd == "set"     ? gcaction::waitForSetPlay() :
-                                      cmd == "playing" ? gcaction::freeSetPlay() :
-                                                         gcaction::finishHalf();
-        return action.apply() ? "" : "Action not legal: " + cmd;
+    std::string cmd;
+    double x, y, speed, direction;
+    if (!(iss >> cmd >> x >> y >> speed >> direction)) {
+        return "Invalid shootb command format. Usage: shootb <x> <y> <speed> <direction>";
     }
-
-    if (cmd == "kickin" || cmd == "cornerkick" || cmd == "goalkick" || cmd == "penaltykick" || cmd == "pushingfreekick") {
-        iss >> team;
-        Side side;
-        if (!sideOf(toLower(team), side)) {
-            return "Unknown team: " + team;
-        }
-        static const std::map<std::string, SetPlay> setPlays = {
-            {"kickin", SetPlay::throwIn},          {"cornerkick", SetPlay::cornerKick},          {"goalkick", SetPlay::goalKick},
-            {"penaltykick", SetPlay::penaltyKick}, {"pushingfreekick", SetPlay::directFreeKick},
-        };
-        return gcaction::startSetPlay(side, setPlays.at(cmd)).apply() ? "" : "Action not legal: " + cmd;
-    }
-
-    if (cmd == "penalize" || cmd == "unpenalize") {
-        int robotId = 0;
-        if (!(iss >> team >> robotId)) {
-            return "Invalid " + cmd + " command format.";
-        }
-        Side side;
-        if (!sideOf(toLower(team), side)) {
-            return "Unknown team: " + team;
-        }
-        if (cmd == "unpenalize") {
-            return gcaction::unpenalize(side, robotId, false).apply() ? "" : "Action not legal: unpenalize";
-        }
-        PenaltyCall call;
-        if (!(iss >> arg) || !penaltyCallOf(toLower(arg), call)) {
-            return "Invalid penalty type: " + arg;
-        }
-        const auto& calls = gcaction::penaltyCalls();
-        size_t index = 0;
-        while (index < calls.size() && calls[index].second != call) {
-            ++index;
-        }
-        return gcaction::penalize(side, robotId, index).apply() ? "" : "Action not legal: penalize";
-    }
-
-    return "Unknown command: " + command;
+    return handleShootBall(x, y, speed, direction);
 }
 
 bool CommandConsole::checkFieldBounds(double x, double y) const {

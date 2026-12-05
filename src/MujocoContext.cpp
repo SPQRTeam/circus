@@ -20,6 +20,33 @@ static void mujocoWarningHandler(const char* msg) {
     std::cerr.flush();
 }
 
+void MujocoContext::applyHeld() {
+    if (held.body < 0)
+        return;
+    for (int joint = 0; joint < model->njnt; ++joint) {
+        if (model->body_rootid[model->jnt_bodyid[joint]] != held.body)
+            continue;
+        mjtNum* qpos = data->qpos + model->jnt_qposadr[joint];
+        mjtNum* qvel = data->qvel + model->jnt_dofadr[joint];
+        const mjtNum* picked = held.qpos.data() + model->jnt_qposadr[joint];
+        switch (model->jnt_type[joint]) {
+            case mjJNT_FREE:  // the root
+                mju_copy3(qpos, held.pos);
+                mju_copy4(qpos + 3, held.quat);
+                mju_zero(qvel, 6);
+                break;
+            case mjJNT_BALL:
+                mju_copy4(qpos, picked);
+                mju_zero(qvel, 3);
+                break;
+            default:
+                *qpos = *picked;
+                *qvel = 0.0;
+        }
+    }
+    mj_kinematics(model, data);
+}
+
 MujocoContext::MujocoContext(const std::string& xmlString) {
     // Set MuJoCo error/warning callbacks
     mju_user_error = mujocoErrorHandler;

@@ -2,7 +2,7 @@
     <worldbody>
 
         <!-- Trunk -->
-        <body name="Trunk" pos="0 0 1.68">
+        <body name="Trunk" pos="0 0 0.68">
             <freejoint/>
             <inertial pos="0.055138 -1.42184e-06 0.105043" quat="0.999959 1.39867e-05 -0.00902028 -1.39205e-05" mass="11.7016" diaginertia="0.0915734 0.0768118 0.0556067"/>
 
@@ -33,13 +33,21 @@
                     <joint name="Head_pitch" pos="0 0 0" axis="0 1 0" range="-0.35 0.96" actuatorfrcrange="-7 7" armature="0.0018"/>
                     <geom class="visual" material="black" mesh="Booster-T1_H2"/>
                     <geom size="0.08" pos="0.01 0 0.11" class="collision" name="head"/>
+                    <!-- The point whose pose booster-motion publishes as the head pose of the T1 (publisher.head_point
+                         on H2 in its config), with the orientation of H2. Hidden (group 3). -->
+                    <site name="head_pose_site" pos="0.042944 0.013904 0.121429" size="0.005" group="3"/>
 
                     <body name="head_realsense_rgb_link" pos="0.063961 -0.0115 0.108406" quat="0.533660 0.463904 -0.463904 -0.533660">
+                        <!-- Mounting of the camera in Booster's T1 model (head_realsense_rgb_joint): looking along the head
+                             x axis, tilted 8 deg down; the quaternion also turns the axes into those of a MuJoCo camera
+                             (looking along -z, y up). -->
                         <!-- Cameras and sites sit at the link origin, so they inherit its pose. -->
                         <!-- RGB Camera -->
 
                         <site name="head_rgb_cam_site" size="0.008" rgba="0.1 0.8 0.1 1"/>
-                        <camera name="rgb_cam" fovy="57.96" resolution="1280 720"/>
+                        <!-- RealSense D455 of the real T1: the intrinsics of its 1280x720 colour images (camera_info
+                             on the robot), without the lens distortion. principalpixel is (w/2 - cx, cy - h/2): see CameraInfo. -->
+                        <camera name="rgb_cam" resolution="1280 720" sensorsize="1280 720" focalpixel="645.357605 644.495972" principalpixel="-4.306396 -2.874634"/>
                         <site name="head_depth_cam_site" size="0.008" rgba="0.1 0.8 0.1 1"/>
                         <camera name="depth_cam" fovy="57.96" resolution="1280 720"/>
                     </body>

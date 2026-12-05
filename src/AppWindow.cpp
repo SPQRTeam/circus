@@ -8,6 +8,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QTimer>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -22,15 +24,38 @@
 #include "CircusNetwork.h"
 #include "CommandConsole.h"
 #include "Constants.h"
-#include "GameControllerBridge.h"
 #include "MujocoContext.h"
 #include "RobotManager.h"
 #include "SceneParser.h"
 #include "Team.h"
-#include "frontend/game_controller_panel_column/GameControllerPanelColumnContainer.h"
-#include "frontend/game_controller_panel_header/GameControllerPanelHeaderContainer.h"
 
 namespace spqr {
+
+namespace {
+
+// Dark theme of the window.
+constexpr const char* kStyle = R"(
+QMainWindow { background: #1e2029; }
+QWidget#sidePanel { background: transparent; }
+QWidget#sidePanel QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
+QWidget#sidePanel QScrollBar::handle:vertical { background: #3a3e4f; border-radius: 4px; min-height: 24px; }
+QWidget#sidePanel QScrollBar::add-line:vertical, QWidget#sidePanel QScrollBar::sub-line:vertical { height: 0; }
+QWidget#sidePanel QScrollBar::add-page:vertical, QWidget#sidePanel QScrollBar::sub-page:vertical { background: none; }
+QWidget#sideBarStrip { background: transparent; }
+QWidget#sideBarStrip QToolButton { font-size: 12px; }
+QWidget#toolBar QPushButton { background: #2a2d3a; color: #e6e6e6; border: 1px solid #3a3e4f; border-radius: 6px; padding: 5px 18px; font-size: 12px; }
+QWidget#toolBar QPushButton:hover { background: #333748; }
+QWidget#toolBar QPushButton:disabled { background: #23252f; color: #6b6e7d; }
+QLabel#simTime { color: #c8cbd0; font-family: monospace; font-size: 12px; padding-left: 10px; }
+QLabel#placeholder { background: #141517; color: #5c5f64; font-size: 20px; }
+QWidget#console QPlainTextEdit { background: #15161d; color: #d0d3d8; border: 1px solid #33364a; border-radius: 4px; font-family: monospace; font-size: 11px; }
+QWidget#console QLineEdit { background: #15161d; color: #ffffff; border: 1px solid #3a3e4f; border-radius: 4px; padding: 6px; font-family: monospace; font-size: 11px; }
+QWidget#console QLineEdit:focus { border-color: #93b7be; }
+QLabel#panelTitle { color: #e6e6e6; font-size: 17px; font-weight: 600; padding: 14px 0 6px 0; }
+QLabel#consoleCommands { font-size: 12px; }
+)";
+
+}  // namespace
 
 AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     std::signal(SIGTERM, signalHandler);
@@ -43,8 +68,8 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
         std::string arg(argv[i]);
         if (arg == "--scene" && i + 1 < argc)
             scenePath = argv[++i];
-        else if (arg == "--framework" && i + 1 < argc)
-            frameworkConfigPath_ = argv[++i];
+        else if (arg == "--config" && i + 1 < argc)
+            configDir_ = std::filesystem::absolute(argv[++i]).string();
         else if (arg == "--paths" && i + 1 < argc)
             pathsConfigPath_ = argv[++i];
         else if (arg == "--connect-mode" && i + 1 < argc)
@@ -53,102 +78,75 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
             publishImages_ = false;
     }
 
-    resize(spqr::initialWindowWidth, spqr::initialWindowHeight);
+    setStyleSheet(kStyle);
+    QWidget* central = new QWidget(this);
+    QVBoxLayout* layout = new QVBoxLayout(central);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    setCentralWidget(central);
 
-    mainLayout = new QVBoxLayout();
-    mainLayout->setContentsMargins(0, 0, 0, 0);
-    mainLayout->setSpacing(0);
+    simulationArea = new QWidget(central);
+    simulationLayout = new QHBoxLayout(simulationArea);
+    simulationLayout->setContentsMargins(0, 0, 0, 0);
+    simulationLayout->setSpacing(0);
+    viewportPlaceholder = new QLabel("Open a scene to start", central);
+    viewportPlaceholder->setObjectName("placeholder");
+    viewportPlaceholder->setAlignment(Qt::AlignCenter);
+    simulationLayout->addWidget(viewportPlaceholder, 1);
+    layout->addWidget(simulationArea, 1);
 
-    QWidget* centralWidget = new QWidget(this);
-    centralWidget->setStyleSheet("background-color: #1a1a1a;");
-    centralWidget->setLayout(mainLayout);
-    setCentralWidget(centralWidget);
+    // Floating over the 3D view: the tool bar on top, the side bar on the right
+    toolBar = new FloatingBar(simulationArea);
+    toolBar->setObjectName("toolBar");
+    QHBoxLayout* tools = toolBar->layout();
+    QPushButton* openButton = new QPushButton("Open", toolBar);
+    playPauseButton = new QPushButton("Play", toolBar);
+    playPauseButton->setEnabled(false);
+    // Same width for both buttons, that of the longest label ("Pause")
+    playPauseButton->setText("Pause");
+    playPauseButton->ensurePolished();
+    const int buttonWidth = playPauseButton->sizeHint().width();
+    playPauseButton->setText("Play");
+    openButton->setFixedWidth(buttonWidth);
+    playPauseButton->setFixedWidth(buttonWidth);
+    simTimeLabel = new QLabel("Sim time  --:--.-", toolBar);
+    simTimeLabel->setObjectName("simTime");
+    tools->addWidget(openButton);
+    tools->addWidget(playPauseButton);
+    tools->addStretch(1);  // buttons on the left, sim time on the right (the rest is in the Statistics plugin)
+    tools->addWidget(simTimeLabel);
+    connect(openButton, &QPushButton::clicked, this, &AppWindow::openScene);
+    connect(playPauseButton, &QPushButton::clicked, this, [this]() { playing ? pauseSimulation() : playSimulation(); });
 
-    // Create horizontal layout for GameControllerPanelColumnContainer and viewport
-    contentLayout = new QHBoxLayout();
-    contentLayout->setContentsMargins(0, 0, 0, 0);
-    contentLayout->setSpacing(0);
+    // The console always first, set apart from the panels of the plugins
+    sideBar = new SideBar(simulationArea);
+    sideBar->setTop(toolBar->bottom() + floating::kMargin);
+    sideBar->addPanel(new ConsoleWidget(sideBar), "Console");
+    sideBar->addSeparator();
+    updateMinimumSize();
 
-    QWidget* contentWidget = new QWidget(this);
-    contentWidget->setLayout(contentLayout);
-    mainLayout->addWidget(contentWidget);
-
-    toolsPanelSpace = new QWidget(this);
-    mainLayout->addWidget(toolsPanelSpace);
-    centralWidget->installEventFilter(this);
-
-    if (!scenePath) {
-        viewportPlaceholder = new QLabel("Circus\nSPQR Team Simulator", this);
-        viewportPlaceholder->setAlignment(Qt::AlignCenter);
-        viewportPlaceholder->setStyleSheet("QLabel { "
-                                           "  color: #666666; "
-                                           "  font-size: 24px; "
-                                           "  font-weight: bold; "
-                                           "  background-color: #0a0a0a; "
-                                           "}");
-        contentLayout->addWidget(viewportPlaceholder);
-    }
-
-    if (toolsPanel) {
-        mainLayout->removeWidget(toolsPanel);
-        toolsPanel->deleteLater();
-        toolsPanel = nullptr;
-    }
-    toolsPanel = new ToolsPanel(true, *mujContext, this);
-    attachToolsPanel();
-
-    // Connect ToolsPanel signals
-    connect(toolsPanel, &ToolsPanel::openRequested, this, &AppWindow::openScene);
-    connect(toolsPanel, &ToolsPanel::playRequested, this, &AppWindow::playSimulation);
-    connect(toolsPanel, &ToolsPanel::pauseRequested, this, &AppWindow::pauseSimulation);
-    connect(toolsPanel, &ToolsPanel::resizeDragStarted, this, [this]() {
-        if (viewport) {
-            viewport->pauseRendering();
-        }
+    QTimer* clock = new QTimer(this);
+    connect(clock, &QTimer::timeout, this, [this] {
+        if (!mujContext)
+            return;
+        const double time = mujContext->data->time;
+        simTimeLabel->setText(
+            QString("Sim time  %1:%2").arg(static_cast<int>(time) / 60, 2, 10, QChar('0')).arg(std::fmod(time, 60.0), 4, 'f', 1, QChar('0')));
     });
-    connect(toolsPanel, &ToolsPanel::resizeDragEnded, this, [this]() {
-        if (viewport) {
-            viewport->resumeRendering();
-        }
-    });
+    clock->start(100);
 
     if (scenePath) {
+        // A scene name is looked up in <config>/scenes; anything else is a path to the scene file
+        if (!std::filesystem::exists(*scenePath))
+            scenePath = configDir_ + "/scenes/" + *scenePath + ".yaml";
         QString fileArg = QString::fromLocal8Bit(scenePath->c_str());
         loadScene(fileArg);
     }
 }
 
-// The tools panel is not part of the layout: it lies over the bottom of the window, so opening it
-// covers the 3D view instead of shrinking it. The layout only keeps room for its collapsed header.
-void AppWindow::attachToolsPanel() {
-    toolsPanel->setParent(centralWidget());
-    // The viewport is a native window, which is drawn above every non-native sibling.
-    toolsPanel->setAttribute(Qt::WA_NativeWindow);
-    toolsPanel->installEventFilter(this);
-    toolsPanel->show();
-    placeToolsPanel();
-}
-
-void AppWindow::placeToolsPanel() {
-    if (!toolsPanel || !centralWidget()) {
-        return;
-    }
-    QWidget* central = centralWidget();
-    toolsPanelSpace->setFixedHeight(toolsPanel->collapsedHeight());
-    int height = toolsPanel->height();
-    toolsPanel->setGeometry(0, central->height() - height, central->width(), height);
-    toolsPanel->raise();
-}
-
-bool AppWindow::eventFilter(QObject* watched, QEvent* event) {
-    if ((watched == centralWidget() || watched == toolsPanel) && event->type() == QEvent::Resize) {
-        placeToolsPanel();
-    }
-    return QMainWindow::eventFilter(watched, event);
-}
-
 void AppWindow::openScene() {
-    QString fileName = QFileDialog::getOpenFileName(this, tr("Open Scene File"), "resources/scenes/", tr("YAML Files (*.yaml)"));
+    QString fileName
+        = QFileDialog::getOpenFileName(this, tr("Open Scene File"), QString::fromStdString(configDir_ + "/scenes/"), tr("YAML Files (*.yaml)"));
     if (!fileName.isEmpty()) {
         loadScene(fileName);
     }
@@ -162,6 +160,14 @@ void AppWindow::cleanupSharedMemory() {
     }
 }
 
+void AppWindow::updateMinimumSize() {
+    // The tool bar whole, and the side bar open with any panel whole, next to a strip of the 3D view
+    constexpr int kViewWidth = 240;
+    const QSize side = sideBar->minimumAreaSize();
+    const int toolsWidth = toolBar->sizeHint().width() + 2 * (floating::kMargin - floating::kShadow);
+    simulationArea->setMinimumSize(std::max(side.width() + kViewWidth, toolsWidth), side.height());
+}
+
 void AppWindow::loadScene(const QString& yaml_file) {
     try {
         TeamManager::instance().clear();
@@ -171,87 +177,42 @@ void AppWindow::loadScene(const QString& yaml_file) {
             sim.reset();
         }
 
-        if (viewportContainer) {
-            contentLayout->removeWidget(viewportContainer);
-            viewportContainer->deleteLater();
-            viewportContainer = nullptr;
-        }
+        viewport.reset();  // before the MuJoCo context it renders
 
-        // Hide placeholder if visible
-        if (viewportPlaceholder && viewportPlaceholder->isVisible()) {
-            viewportPlaceholder->hide();
-        }
+        viewportPlaceholder->hide();
 
-        SceneParser parser(yaml_file.toStdString());
+        SceneParser parser(yaml_file.toStdString(), configDir_);
         std::string xmlScene = parser.buildMuJoCoXml();
 
         mujContext = std::make_unique<MujocoContext>(xmlScene);
         viewport = std::make_unique<SimulationViewport>(*mujContext);
         viewport->setCamerasEnabled(publishImages_);
 
-        // Configure and bind the official GameController and the sidebar console
-        GameControllerBridge::instance().configure(parser.getSceneInfo().simulationConfig);
-        GameControllerBridge::instance().bindMujoco(mujContext.get());
+        // The plugins of the new scene, each with its panel in the side bar
+        for (QWidget* panel : pluginPanels)
+            sideBar->removePanel(panel);
+        pluginPanels.clear();
+        plugins.clear();
+        const SimulationConfig& simulationConfig = parser.getSceneInfo().simulationConfig;
+        for (const std::string& name : simulationConfig.plugins) {
+            plugins.push_back(createPlugin(name));
+            plugins.back()->start(simulationConfig, mujContext.get());
+            if (QWidget* panel = plugins.back()->createPanel(sideBar)) {
+                sideBar->addPanel(panel, panel->windowTitle());
+                pluginPanels.push_back(panel);
+            }
+        }
+        updateMinimumSize();
+
         CommandConsole::instance().configure(parser.getSceneInfo().simulationConfig);
         CommandConsole::instance().bindMujoco(mujContext.get());
 
-        // Recreate GameControllerPanelHeaderContainer
-        if (gameControllerPanelHeaderContainer) {
-            mainLayout->removeWidget(gameControllerPanelHeaderContainer);
-            gameControllerPanelHeaderContainer->deleteLater();
-        }
-        gameControllerPanelHeaderContainer = new GameControllerPanelHeaderContainer(this);
-        mainLayout->insertWidget(0, gameControllerPanelHeaderContainer);
+        simulationLayout->insertWidget(0, viewport.get(), 1);
+        sideBar->raise();  // above the new 3D view
+        toolBar->raise();
 
-        // Recreate GameControllerPanelColumnContainer with the updated console
-        if (gameControllerPanelColumnContainer) {
-            contentLayout->removeWidget(gameControllerPanelColumnContainer);
-            gameControllerPanelColumnContainer->deleteLater();
-        }
-        gameControllerPanelColumnContainer = new GameControllerPanelColumnContainer(this);
-        contentLayout->insertWidget(0, gameControllerPanelColumnContainer);
-
-        if (toolsPanel) {
-            mainLayout->removeWidget(toolsPanel);
-            toolsPanel->deleteLater();
-            toolsPanel = nullptr;
-        }
-
-        viewportContainer = QWidget::createWindowContainer(viewport.get());
-        viewportContainer->setParent(nullptr);
-        viewportContainer->setWindowFlags(Qt::Widget);
-
-        // Add viewport with margins and spacing
-        contentLayout->addWidget(viewportContainer);
-        contentLayout->setContentsMargins(0, 0, 5, 0);
-        contentLayout->setSpacing(5);  // Space between GameControllerPanelColumnContainer and viewport
-
-        toolsPanel = new ToolsPanel(false, *mujContext, this);
-        attachToolsPanel();
-
-        mainLayout->setSpacing(5);  // Space between viewport area and the room of the toolsPanel
-
-        // Reconnect ToolsPanel signals
-        connect(toolsPanel, &ToolsPanel::openRequested, this, &AppWindow::openScene);
-        connect(toolsPanel, &ToolsPanel::playRequested, this, &AppWindow::playSimulation);
-        connect(toolsPanel, &ToolsPanel::pauseRequested, this, &AppWindow::pauseSimulation);
-        connect(toolsPanel, &ToolsPanel::resizeDragStarted, this, [this]() {
-            if (viewport) {
-                sim->pause();
-                viewport->pauseRendering();
-            }
-        });
-        connect(toolsPanel, &ToolsPanel::resizeDragEnded, this, [this]() {
-            if (viewport) {
-                viewport->resumeRendering();
-                sim->play();
-            }
-        });
-
-        sim = std::make_unique<SimulationThread>(mujContext->model, mujContext->data);
-        sim->setMaxSimulationTime(parser.getSceneInfo().simulationConfig.simulation.max_simulation_time);
+        sim = std::make_unique<SimulationThread>(*mujContext, plugins);
         sim->setPublishImages(publishImages_);
-        connect(sim.get(), &SimulationThread::maxSimulationTimeReached, this, &AppWindow::close);
 
         connect(
             sim.get(), &SimulationThread::allRobotsReadySignal, this,
@@ -287,7 +248,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         }
 
         std::cout << "Starting containers..." << std::endl;
-        RobotManager::instance().startContainers(frameworkConfigPath_, pathsConfigPath_, connectMode_);
+        RobotManager::instance().startContainers(configDir_ + "/framework.yaml", pathsConfigPath_, connectMode_);
 
         std::cout << "Simulation starting with " << connectMode_ << " connection mode..." << std::endl;
         std::cout << "Camera images: " << (publishImages_ ? "ENABLED" : "DISABLED (--no-images)") << std::endl;
@@ -298,7 +259,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         RobotManager::instance().receiveCommandMessages();
 
         // Set initial simulation state (playing when scene is loaded)
-        toolsPanel->setSimulationPlaying(true);
+        setPlaying(true);
 
     } catch (const std::exception& e) {
         QMessageBox::critical(this, "Error", QString("Error loading scene: %1").arg(e.what()));
@@ -310,19 +271,21 @@ void AppWindow::loadScene(const QString& yaml_file) {
 void AppWindow::playSimulation() {
     if (sim && sim->isRunning()) {
         sim->play();
-        if (toolsPanel) {
-            toolsPanel->setSimulationPlaying(true);
-        }
+        setPlaying(true);
     }
 }
 
 void AppWindow::pauseSimulation() {
     if (sim && sim->isRunning()) {
         sim->pause();
-        if (toolsPanel) {
-            toolsPanel->setSimulationPlaying(false);
-        }
+        setPlaying(false);
     }
+}
+
+void AppWindow::setPlaying(bool isPlaying) {
+    playing = isPlaying;
+    playPauseButton->setEnabled(true);
+    playPauseButton->setText(playing ? "Pause" : "Play");
 }
 
 void AppWindow::signalHandler(int signal) {

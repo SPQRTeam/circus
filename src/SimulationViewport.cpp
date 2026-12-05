@@ -5,29 +5,73 @@
 #include <qnamespace.h>
 #include <qpoint.h>
 
+#include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
+#include <QWindow>
+#include <algorithm>
+#include <cmath>
+
 #include "RobotManager.h"
-#include "sensors/Sensor.h"
+#include "sensors/Camera.h"
 
 namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)
-    : model(mujContext.model), data(mujContext.data), cam(&mujContext.cam), opt(&mujContext.opt), scene(&mujContext.scene), context(&mujContext.ctx) {
+    : mujoco(mujContext),
+      model(mujContext.model),
+      data(mujContext.data),
+      dataMutex(mujContext.mutex),
+      cam(&mujContext.cam),
+      opt(&mujContext.opt),
+      scene(&mujContext.scene),
+      context(&mujContext.ctx) {
+    setFocusPolicy(Qt::ClickFocus);  // keys reach the view once clicked, as they did its window
+
     timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, QOverload<>::of(&SimulationViewport::update));
+    connect(timer, &QTimer::timeout, this, &SimulationViewport::tick);
     timer->start(16);
     mjv_defaultPerturb(&pert);
 
-    cam->distance = 15.f;
+    // From behind a touchline, looking at the centre; the distance is set by fitField
     cam->azimuth = 90.f;
-    cam->elevation = -45.f;
+    cam->elevation = -40.f;
     cam->lookat[0] = 0.f;
-    cam->lookat[1] = -1.f;
+    cam->lookat[1] = 0.f;
     cam->lookat[2] = 0.f;
 }
 
+void SimulationViewport::fitField() {
+    // Half sizes of the field (the largest of the planes)
+    mjtNum halfX = 0.0, halfY = 0.0;
+    for (int i = 0; i < model->ngeom; ++i)
+        if (model->geom_type[i] == mjGEOM_PLANE && model->geom_bodyid[i] == 0 && model->geom_size[3 * i] > halfX) {
+            halfX = model->geom_size[3 * i];
+            halfY = model->geom_size[3 * i + 1];
+        }
+    if (halfX <= 0.0 || height == 0)
+        return;
+    // The near edge must fit the width of the view; the depth of the field, seen at the
+    // elevation of the camera, its height.
+    const mjtNum tanHalfFovY = std::tan(model->vis.global.fovy * M_PI / 360.0);
+    const mjtNum tanHalfFovX = tanHalfFovY * width / height;
+    const mjtNum elevation = std::abs(cam->elevation) * M_PI / 180.0;
+    const mjtNum forWidth = halfX / tanHalfFovX + halfY * std::cos(elevation);
+    const mjtNum forHeight = halfY * std::sin(elevation) / tanHalfFovY + halfY * std::cos(elevation);
+    fieldDistance = 1.02 * std::max(forWidth, forHeight);
+    if (!cameraMoved)
+        cam->distance = fieldDistance;  // until the user moves the camera, the whole field stays in view
+}
+
 void SimulationViewport::initializeGL() {
+    // The robot cameras render offscreen at their own resolution: make the buffer large enough
+    for (int i = 0; i < model->ncam; ++i) {
+        model->vis.global.offwidth = std::max(model->vis.global.offwidth, model->cam_resolution[2 * i]);
+        model->vis.global.offheight = std::max(model->vis.global.offheight, model->cam_resolution[2 * i + 1]);
+    }
     mjr_defaultContext(context);
     mjr_makeContext(model, context, mjFONTSCALE_100);
+    camerasWidth = model->vis.global.offwidth;
+    camerasHeight = model->vis.global.offheight;
 }
 
 void SimulationViewport::resizeGL(int w, int h) {
@@ -36,56 +80,87 @@ void SimulationViewport::resizeGL(int w, int h) {
     logicalHeight = h;
     width = int(w * frameBufferFactor);
     height = int(h * frameBufferFactor);
+    // The view renders offscreen too (see paintGL): the buffer fits it and the robot cameras
+    mjr_resizeOffscreen(std::max(width, camerasWidth), std::max(height, camerasHeight), context);
+    fitField();
 }
 
 void SimulationViewport::paintGL() {
-    glViewport(0, 0, width, height);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    // Render main viewport
+    // MuJoCo renders to its window buffer, framebuffer 0, while the widget paints into its own: the
+    // view renders offscreen (multisampled: antialiasing) and is copied into the widget.
     mjrRect viewport = {0, 0, width, height};
-    mjr_setBuffer(mjFB_WINDOW, context);
-    mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
-    mjr_render(viewport, scene, context);
-
-    if (!camerasEnabled_)
-        return;
-
-    // Render cameras offscreen and save images
-    for (int i = 0; i < RobotManager::instance().getRobots().size(); ++i) {
-        auto robot = RobotManager::instance().getRobots()[i];
-
-        std::map<std::string, Sensor*> sensors = robot->getSensors();
-        CameraRGB* rgbCamera = dynamic_cast<CameraRGB*>(sensors["rgb_camera"]);
-        CameraDepth* depthCamera = dynamic_cast<CameraDepth*>(sensors["depth_camera"]);
-
-        if (rgbCamera)
-            rgbCamera->render();
-        if (depthCamera)
-            depthCamera->render();
+    mjr_setBuffer(mjFB_OFFSCREEN, context);
+    {
+        // The scene copies what it draws from data: the render itself runs without the lock
+        std::lock_guard<std::mutex> lock(dataMutex);
+        mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
     }
+    mjr_render(viewport, scene, context);
+    QOpenGLExtraFunctions* gl = QOpenGLContext::currentContext()->extraFunctions();
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, context->offFBO);
+    gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, defaultFramebufferObject());
+    gl->glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
-    // Restore main viewport scene
-    mjv_updateScene(model, data, opt, nullptr, cam, mjCAT_ALL, scene);
+    if (camerasEnabled_)
+        renderCameras();  // each camera renders its own scene, the main one is left untouched
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+}
+
+void SimulationViewport::tick() {
+    if (isVisible() && window()->windowHandle() && window()->windowHandle()->isExposed()) {
+        update();
+    } else if (camerasEnabled_ && isValid() && Camera::frameRequested) {
+        makeCurrent();
+        renderCameras();
+        doneCurrent();
+    }
+}
+
+void SimulationViewport::renderCameras() {
+    if (!Camera::frameRequested.exchange(false))
+        return;
+    for (const auto& robot : RobotManager::instance().getRobots())
+        if (auto* camera = dynamic_cast<Camera*>(robot->getSensors()["camera"]))
+            camera->render();
 }
 
 void SimulationViewport::wheelEvent(QWheelEvent* event) {
-    mjv_moveCamera(model, mjMOUSE_ZOOM, 0, 0.0005 * event->angleDelta().y(), scene, cam);
+    // Each notch (120) brings the camera 15% closer, or takes it 15% farther
+    cameraMoved = true;
+    // Out to kMaxZoomOut times the distance that shows the whole field
+    constexpr mjtNum kMaxZoomOut = 1.5;
+    cam->distance = std::clamp(cam->distance * std::pow(0.85, event->angleDelta().y() / 120.0), 0.3, kMaxZoomOut * fieldDistance);
 }
 
 void SimulationViewport::mousePressEvent(QMouseEvent* event) {
     lastMousePosition = event->position();
-    selectedRobot = -1;
+    releasePerturbation();
 
     if (event->button() == Qt::LeftButton) {
         float relx = event->position().x() / logicalWidth;
         float rely = 1.0 - event->position().y() / logicalHeight;  // Flip Y for MuJoCo
-        int selectedBody = selectBody(relx, rely);
-        selectedRobot = findBodyRoot(selectedBody);
+        std::lock_guard<std::mutex> lock(dataMutex);
+        // Nothing (-1) or the world (0, i.e. the field) selects no object: the mouse moves the view
+        const int selectedBody = selectBody(relx, rely);
+        selectedRobot = selectedBody > 0 ? findBodyRoot(selectedBody) : -1;
 
-        if (selectedBody >= 0) {
+        if (selectedRobot > 0) {
             pert.select = selectedRobot;
             mjv_initPerturb(model, data, scene, &pert);
+
+            // Held still, whatever its motors do (a robot keeps walking), and lifted a little above the
+            // height it rests at: a robot the one it spawned at, standing, the ball its radius (it spawns in
+            // the air). It falls back down when released.
+            constexpr mjtNum kRobotLift = 0.10, kBallLift = 0.01;
+            const bool ball = selectedRobot == mj_name2id(model, mjOBJ_BODY, "ball");
+            mujoco.held.body = selectedRobot;
+            mujoco.held.qpos.assign(data->qpos, data->qpos + model->nq);
+            // The ball rests on its collision sphere: its radius
+            const int ballGeom = mj_name2id(model, mjOBJ_GEOM, "ball_geom");
+            const mjtNum rest = ball ? model->geom_size[3 * ballGeom] : model->body_pos[selectedRobot * 3 + 2];
+            dragPlaneZ = rest + (ball ? kBallLift : kRobotLift);
+            pert.refpos[2] = dragPlaneZ;
+            applyPerturbation();
 
             if (event->modifiers() & Qt::ShiftModifier) {
                 pert.active = mjPERT_ROTATE;
@@ -93,9 +168,6 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
             } else {
                 pert.active = mjPERT_TRANSLATE;
                 mouseAction = mjMOUSE_MOVE_H;  // use horizontal-plane move when moving
-
-                // Store the Z height of the object for planar dragging
-                dragPlaneZ = data->xpos[selectedRobot * 3 + 2];
 
                 // Compute the offset from click point to object center
                 mjtNum clickPos[3];
@@ -107,22 +179,53 @@ void SimulationViewport::mousePressEvent(QMouseEvent* event) {
                     dragOffset[1] = 0.0;
                 }
             }
-        } else {  // i.e. selected_body < 0
-            if (event->modifiers() & Qt::ShiftModifier) {
-                mouseAction = mjMOUSE_ROTATE_V;
-            } else {
-                mouseAction = mjMOUSE_MOVE_H;
-            }
+        } else {
+            // On the field or the sky: turn around the view, or (shift) pan it
+            mouseAction = event->modifiers() & Qt::ShiftModifier ? mjMOUSE_MOVE_H : mjMOUSE_ROTATE_V;
         }
-    } else if (event->button() == Qt::MiddleButton) {
-        mouseAction = mjMOUSE_ROTATE_V;
+    } else if (event->button() == Qt::RightButton || event->button() == Qt::MiddleButton) {
+        mouseAction = mjMOUSE_MOVE_H;
     }
+}
+
+void SimulationViewport::moveCamera(const QPointF& position) {
+    cameraMoved = true;
+    if (mouseAction == mjMOUSE_MOVE_H) {
+        // Pan: the point of the ground under the cursor stays under it
+        mjtNum before[3], after[3];
+        if (screenToWorldPlane(lastMousePosition.x() / logicalWidth, 1.0 - lastMousePosition.y() / logicalHeight, 0.0, before)
+            && screenToWorldPlane(position.x() / logicalWidth, 1.0 - position.y() / logicalHeight, 0.0, after)) {
+            cam->lookat[0] += before[0] - after[0];
+            cam->lookat[1] += before[1] - after[1];
+        }
+        return;
+    }
+    // Turn: a drag across the height of the view is half a turn; the camera stays above the ground
+    const QPointF delta = position - lastMousePosition;
+    cam->azimuth -= 180.0 * delta.x() / logicalHeight;
+    cam->elevation = std::clamp(cam->elevation - 180.0 * delta.y() / logicalHeight, -89.0, -2.0);
 }
 
 void SimulationViewport::mouseReleaseEvent(QMouseEvent* event) {
     Q_UNUSED(event);
+    releasePerturbation();
+}
+
+void SimulationViewport::releasePerturbation() {
+    {
+        std::lock_guard<std::mutex> lock(dataMutex);
+        mujoco.held.body = -1;
+    }
     mouseAction = mjMOUSE_NONE;
     selectedRobot = -1;
+    pert.select = 0;
+    pert.active = 0;
+}
+
+void SimulationViewport::applyPerturbation() {
+    mju_copy3(mujoco.held.pos, pert.refpos);
+    mju_copy4(mujoco.held.quat, pert.refquat);
+    mujoco.applyHeld();
 }
 
 void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
@@ -132,6 +235,7 @@ void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
     const QPointF delta = event->position() - lastMousePosition;
 
     if (pert.select > 0 && pert.active) {
+        std::lock_guard<std::mutex> lock(dataMutex);
         mjtNum reldx = (mjtNum)(delta.x() / (float)logicalHeight);
         mjtNum reldy = (mjtNum)(delta.y() / (float)logicalHeight);
 
@@ -145,7 +249,7 @@ void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
             mjtNum totalRotation = amp * sgn;
             mju_axisAngle2Quat(qz, axis, totalRotation);
             mju_mulQuat(pert.refquat, qz, pert.refquat);
-            mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
+            applyPerturbation();
         } else if (mouseAction == mjMOUSE_MOVE_H) {
             // Compute world position under cursor on the drag plane
             float relx = event->position().x() / logicalWidth;
@@ -157,14 +261,14 @@ void SimulationViewport::mouseMoveEvent(QMouseEvent* event) {
                 pert.refpos[1] = worldPos[1] + dragOffset[1];
                 // Keep Z at the drag plane height
                 pert.refpos[2] = dragPlaneZ;
-                mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
+                applyPerturbation();
             }
         } else if (mouseAction == mjMOUSE_MOVE_V || mouseAction == mjMOUSE_ROTATE_H) {
             mjv_movePerturb(model, data, mouseAction, reldx, reldy, scene, &pert);
-            mjv_applyPerturbPose(model, data, &pert, /*flg_paused=*/1);
+            applyPerturbation();
         }
     } else {
-        mjv_moveCamera(model, mouseAction, 0.003 * delta.x(), 0.003 * delta.y(), scene, cam);
+        moveCamera(event->position());
     }
 
     lastMousePosition = event->position();
