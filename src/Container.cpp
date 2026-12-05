@@ -80,6 +80,8 @@ void Container::create(const std::shared_ptr<Robot>& robot, const std::string& i
            {"SecurityOpt", {"seccomp=unconfined"}},
            {"Ulimits", nlohmann::json::array({{{"Name", "memlock"}, {"Soft", -1}, {"Hard", -1}}, {{"Name", "rtprio"}, {"Soft", 99}, {"Hard", 99}}})},
            {"Privileged", true},
+           // Room in /dev/shm (64 MB by default) for the frameworks that pass camera frames through shared memory
+           {"ShmSize", 2LL << 30},
            {"NetworkMode", CIRCUS_NETWORK_NAME}};
 
     if (hasNvidiaGPU()) {
@@ -103,6 +105,7 @@ void Container::create(const std::shared_ptr<Robot>& robot, const std::string& i
                       "PLAYER_NUMBER=" + std::to_string(robot->number),
                       "PLAYER_ROLE=" + robot->role,
                       "TEAM_COLOR=" + robot->colorName,
+                      "CIRCUS_SIMULATION=1",
                       "DISPLAY=" + envOrDefault("DISPLAY", ":0"),
                       "QT_X11_NO_MITSHM=1",
                       "NVIDIA_VISIBLE_DEVICES=all",

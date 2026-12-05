@@ -45,54 +45,23 @@ struct FieldConfig {
         float ball_radius = 0.11f;
 };
 
-struct SimulationSettings {
-        int max_simulation_time = -1;  // -1 means no limit
-};
-
-struct GameConfig {
-        std::string field = "fieldAdultSize";
-        bool game_state_logging = true;
-        std::string game_state_logging_path = "game_state.log";
-        float game_state_logging_interval = 1.0f;
-        int game_duration = 600;
-        bool automatic_restart = true;
-        int initial_phase_duration = 30;
-        int ready_phase_duration = 45;
-        int set_phase_duration = 10;
-        int kickoff_subphase_duration = 10;
-        int other_subphase_duration = 30;
-        std::string first_kickoff_team = "red";
-        int penalty_duration = 45;
-};
-
 struct SimulationConfig {
-        SimulationSettings simulation;
+        std::string configDir;  // the --config directory (see README): simulation.yaml, framework.yaml, scenes/
+        YAML::Node settings;    // the whole simulation.yaml, for the settings of the plugins
+        std::string fieldName;  // deploy.field
         FieldConfig field;
-        GameConfig game;
-};
-
-struct CellData {
-        int row;
-        int column;
-        string stream;
-};
-
-struct GuiConfig {
-        int rows = 1;
-        int columns = 4;
-        std::vector<CellData> cellData;
+        std::vector<std::string> plugins;  // enabled in simulation.yaml (plugins.<name>: true)
 };
 
 struct SceneSpec {
         SimulationConfig simulationConfig;
         std::vector<std::shared_ptr<Team>> teams;
         std::vector<ObstacleSpec> obstacles;
-        GuiConfig guiConfig;
 };
 
 class SceneParser {
     public:
-        SceneParser(const string& yamlPath);
+        SceneParser(const string& yamlPath, const string& configDir);
         string buildMuJoCoXml();
         const SceneSpec& getSceneInfo() const {
             return scene;

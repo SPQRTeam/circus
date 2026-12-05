@@ -2,12 +2,19 @@
 
 #include <stdexcept>
 
-#include "GameControllerBridge.h"
 #include "RobotManager.h"
+#include "sensors/Camera.h"
 
 namespace spqr {
 
-SimulationThread::SimulationThread(const mjModel* model, mjData* data) : model_(model), data_(data), running_(true), paused_(false) {
+SimulationThread::SimulationThread(MujocoContext& mujContext, const std::vector<std::unique_ptr<Plugin>>& plugins)
+    : mujContext_(mujContext),
+      model_(mujContext.model),
+      data_(mujContext.data),
+      dataMutex_(mujContext.mutex),
+      plugins_(plugins),
+      running_(true),
+      paused_(false) {
     RobotManager::instance().setAreAllRobotsReadyCallback([this]() { emit allRobotsReadySignal(); });
 }
 
@@ -83,27 +90,30 @@ void SimulationThread::run() {
             // auto stepsStart = clock::now();
 
             for (int i = 0; i < kControlDecimation; ++i) {
-                mj_step1(model_, data_);
-                RobotManager::instance().applyCommands();
-                mj_step2(model_, data_);
-                RobotManager::instance().update();
-                GameControllerBridge::instance().update();
+                {
+                    // The step and the state it publishes; not the wait for the commands below,
+                    // which would stall the GUI for as long as the robots take to answer.
+                    std::lock_guard<std::mutex> lock(dataMutex_);
+                    mj_step1(model_, data_);
+                    RobotManager::instance().applyCommands();
+                    mj_step2(model_, data_);
+                    mujContext_.applyHeld();  // a robot held by the mouse ignores its own motors
+                    RobotManager::instance().update();
+                    for (const std::unique_ptr<Plugin>& plugin : plugins_)
+                        plugin->step();
 
-                std::memset(data_->xfrc_applied, 0, model_->nbody * 6 * sizeof(mjtNum));
+                    std::memset(data_->xfrc_applied, 0, model_->nbody * 6 * sizeof(mjtNum));
 
-                if (maxSimulationTime_ > 0 && data_->time >= maxSimulationTime_) {
-                    running_ = false;
-                    emit maxSimulationTimeReached();
-                    break;
+                    // Camera frames only change once per GUI-thread render cycle, so only
+                    // publish them on the last substep of each control step rather than
+                    // re-copying them on every one of the kControlDecimation substeps.
+                    // Never publish them if disabled (--no-images).
+                    const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
+
+                    RobotManager::instance().sendStateMessages(publishImages);
+                    if (publishImages)
+                        Camera::frameRequested = true;  // render the frames for the next control step
                 }
-
-                // Camera frames only change once per GUI-thread render cycle, so only
-                // publish them on the last substep of each control step rather than
-                // re-copying them on every one of the kControlDecimation substeps.
-                // Never publish them if disabled (--no-images).
-                const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
-
-                RobotManager::instance().sendStateMessages(publishImages);
                 RobotManager::instance().receiveCommandMessages();
             }
             // DEBUG: real time spent computing kControlDecimation physics steps, vs. the sim-time budget they represent.
@@ -141,10 +151,6 @@ void SimulationThread::play() {
 
 bool SimulationThread::isPaused() {
     return paused_;
-}
-
-void SimulationThread::setMaxSimulationTime(int maxTime) {
-    maxSimulationTime_ = maxTime;
 }
 
 void SimulationThread::setPublishImages(bool enabled) {

@@ -1,8 +1,17 @@
 #include "FieldGenerator.h"
 
+#include <unistd.h>
+
+#include <QImage>
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <random>
 #include <sstream>
+#include <stdexcept>
+#include <tuple>
+#include <vector>
 
 #include "SceneParser.h"
 
@@ -37,8 +46,17 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
     if (!mapNode) {
         mapNode = visualNode.append_child("map");
     }
-    mapNode.append_attribute("shadowclip") = "1.0";
-    mapNode.append_attribute("znear") = "0.0001";
+    // The size of the scene is that of the field with its border, not the one MuJoCo computes from
+    // its geoms: the depth range scales with it.
+    const float extent = std::hypot(fieldConfig.width / 2.0f + kBorder, fieldConfig.height / 2.0f + kBorder);
+    pugi::xml_node statisticNode = mujocoNode.append_child("statistic");
+    statisticNode.append_attribute("extent") = extent;
+    statisticNode.append_attribute("center") = "0 0 0";
+    // Near and far planes, as fractions of the extent: 2 cm to 100 m. A closer near plane wastes the
+    // precision of the depth buffer (flickering between the grass, its overlay and the lines) and of
+    // the depth frames of the robots.
+    mapNode.append_attribute("znear") = 0.02f / extent;
+    mapNode.append_attribute("zfar") = 100.0f / extent;
 
     // Add worldbody geometries
     pugi::xml_node worldbodyNode = mujocoNode.child("worldbody");
@@ -53,585 +71,249 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
 }
 
 void FieldGenerator::addFieldAssets(pugi::xml_node& assetNode, const FieldConfig& fieldConfig, const std::string& meshDir) {
-    // Grid texture and material
-    pugi::xml_node gridTex = assetNode.append_child("texture");
-    gridTex.append_attribute("name") = "grid_tex";
-    gridTex.append_attribute("type") = "2d";
-    gridTex.append_attribute("builtin") = "checker";
-    gridTex.append_attribute("rgb1") = "0.8 0.8 0.8";
-    gridTex.append_attribute("rgb2") = "0.9 0.9 0.9";
-    gridTex.append_attribute("width") = "1000";
-    gridTex.append_attribute("height") = "1000";
+    // Grass and paint of the lines: a fine grain (1024 px for 0.75 m, so sharp also from the cameras
+    // of the robots), tiled over the field, faint on the grass and fainter on the paint.
+    for (auto [name, color, contrast] : {std::tuple{"grass", QColor(58, 128, 60), 0.18f}, std::tuple{"paint", QColor(232, 234, 230), 0.06f}}) {
+        pugi::xml_node texture = assetNode.append_child("texture");
+        texture.append_attribute("name") = (std::string(name) + "_tex").c_str();
+        texture.append_attribute("type") = "2d";
+        texture.append_attribute("file") = grainTexture(name, color, contrast).c_str();
 
-    pugi::xml_node gridMat = assetNode.append_child("material");
-    gridMat.append_attribute("name") = "grid_mat";
-    gridMat.append_attribute("texture") = "grid_tex";
-    gridMat.append_attribute("texrepeat") = "50 50";
+        pugi::xml_node material = assetNode.append_child("material");
+        material.append_attribute("name") = (std::string(name) + "_mat").c_str();
+        material.append_attribute("texture") = (std::string(name) + "_tex").c_str();
+        material.append_attribute("texuniform") = "true";
+        material.append_attribute("texrepeat") = "1.3333 1.3333";  // repetitions per metre: 0.75 m
+        material.append_attribute("specular") = "0.05";
+        material.append_attribute("shininess") = "0.05";
+        material.append_attribute("reflectance") = "0.0";
+    }
+}
 
-    // Base grass color texture (using shadow_frizzle for natural variation)
-    pugi::xml_node grassBaseTex = assetNode.append_child("texture");
-    grassBaseTex.append_attribute("name") = "grass_base_tex";
-    grassBaseTex.append_attribute("type") = "2d";
-    grassBaseTex.append_attribute("builtin") = "flat";
-    grassBaseTex.append_attribute("rgb1") = "0.2 0.5 0.2";
-    grassBaseTex.append_attribute("width") = "512";
-    grassBaseTex.append_attribute("height") = "512";
+std::string FieldGenerator::grainTexture(const std::string& name, const QColor& color, float contrast) {
+    // Made once, then reused (bump the version when the recipe changes)
+    std::ostringstream key;
+    key << "v2 " << name << " " << color.name().toStdString() << " " << contrast;
+    const std::string path
+        = (std::filesystem::temp_directory_path() / ("circus_" + name + "_" + std::to_string(std::hash<std::string>{}(key.str())) + ".png")).string();
+    if (std::filesystem::exists(path))
+        return path;
 
-    // Natural texture overlay (shadow_frizzle for organic look)
-    // pugi::xml_node frizzleTex = assetNode.append_child("texture");
-    // frizzleTex.append_attribute("name") = "frizzle_tex";
-    // frizzleTex.append_attribute("type") = "2d";
-    // std::string frizzlePath = std::string(PROJECT_ROOT) + "/resources/textures/shadow_frizzle.png";
-    // frizzleTex.append_attribute("file") = frizzlePath.c_str();
+    // Value noise in octaves, from 2 px features (strong) to 32 px ones (weak). Every lattice divides
+    // the size of the image and wraps around, so the image tiles without seams. Fixed seed: the
+    // same image every time.
+    constexpr int size = 1024;
+    std::vector<float> noise(size * size, 0.0f);
+    std::mt19937 random(7);
+    std::uniform_real_distribution<float> uniform(-1.0f, 1.0f);
+    float amplitude = 1.0f, amplitudes = 0.0f;
+    for (int cells = size / 2; cells >= size / 32; cells /= 2, amplitude *= 0.6f) {
+        std::vector<float> lattice(cells * cells);
+        for (float& value : lattice)
+            value = uniform(random);
+        const float pixelsPerCell = static_cast<float>(size) / cells;
+        for (int y = 0; y < size; ++y) {
+            const float fy = y / pixelsPerCell;
+            const int y0 = static_cast<int>(fy) % cells, y1 = (y0 + 1) % cells;
+            const float ty = fy - std::floor(fy), sy = ty * ty * (3.0f - 2.0f * ty);  // smoothstep
+            for (int x = 0; x < size; ++x) {
+                const float fx = x / pixelsPerCell;
+                const int x0 = static_cast<int>(fx) % cells, x1 = (x0 + 1) % cells;
+                const float tx = fx - std::floor(fx), sx = tx * tx * (3.0f - 2.0f * tx);
+                const float top = lattice[y0 * cells + x0] + sx * (lattice[y0 * cells + x1] - lattice[y0 * cells + x0]);
+                const float bottom = lattice[y1 * cells + x0] + sx * (lattice[y1 * cells + x1] - lattice[y1 * cells + x0]);
+                noise[y * size + x] += amplitude * (top + sy * (bottom - top));
+            }
+        }
+        amplitudes += amplitude;
+    }
 
-    // Composite texture combining both roughness textures
-    pugi::xml_node roughnessTex = assetNode.append_child("texture");
-    roughnessTex.append_attribute("name") = "roughness_tex";
-    roughnessTex.append_attribute("type") = "2d";
-    std::string roughnessPath = std::string(PROJECT_ROOT) + "/resources/textures/grass_roughness.png";
-    roughnessTex.append_attribute("file") = roughnessPath.c_str();
+    // The mean is the given color, the noise (in [-1, 1]) scaled by contrast varies its brightness
+    QImage image(size, size, QImage::Format_RGB32);
+    for (int y = 0; y < size; ++y) {
+        QRgb* out = reinterpret_cast<QRgb*>(image.scanLine(y));
+        for (int x = 0; x < size; ++x) {
+            const float factor = 1.0f + contrast * noise[y * size + x] / amplitudes;
+            auto channel = [factor](int value) { return std::clamp(static_cast<int>(value * factor + 0.5f), 0, 255); };
+            out[x] = qRgb(channel(color.red()), channel(color.green()), channel(color.blue()));
+        }
+    }
 
-    pugi::xml_node gradientTex = assetNode.append_child("texture");
-    gradientTex.append_attribute("name") = "gradient_tex";
-    gradientTex.append_attribute("type") = "2d";
-    std::string gradientPath = std::string(PROJECT_ROOT) + "/resources/textures/grass_gradient.png";
-    gradientTex.append_attribute("file") = gradientPath.c_str();
-
-    // Base grass material with roughness texture
-    pugi::xml_node roughnessMat = assetNode.append_child("material");
-    roughnessMat.append_attribute("name") = "roughness_mat";
-    roughnessMat.append_attribute("texture") = "roughness_tex";
-    roughnessMat.append_attribute("texrepeat") = "10 10";
-    roughnessMat.append_attribute("specular") = "0.2";
-    roughnessMat.append_attribute("shininess") = "0.1";
-    roughnessMat.append_attribute("reflectance") = "0.0";
-    roughnessMat.append_attribute("rgba") = "0.3 0.7 0.3 1.0";  // Green tint
-
-    // Overlay material with white texture for additional detail
-    pugi::xml_node gradientMat = assetNode.append_child("material");
-    gradientMat.append_attribute("name") = "gradient_mat";
-    gradientMat.append_attribute("texture") = "gradient_tex";
-    gradientMat.append_attribute("texrepeat") = "15 15";
-    gradientMat.append_attribute("specular") = "0.1";
-    gradientMat.append_attribute("shininess") = "0.05";
-    gradientMat.append_attribute("reflectance") = "0.0";
-    gradientMat.append_attribute("rgba") = "0.3 0.6 0.3 0.4";  // Semi-transparent overlay
-
-    // Lines material (no mesh, lines will be generated as geoms)
-    pugi::xml_node linesMat = assetNode.append_child("material");
-    linesMat.append_attribute("name") = "lines_mat";
-    linesMat.append_attribute("rgba") = "0.8 0.8 0.8 1";
-    linesMat.append_attribute("specular") = "0.2";
-    linesMat.append_attribute("shininess") = "0.1";
-    linesMat.append_attribute("reflectance") = "0.0";
-
-    // Goals are now generated procedurally, no meshes needed
+    // Written aside and renamed, so that another circus never reads half an image
+    const std::string partial = path + "." + std::to_string(getpid());
+    if (!image.save(QString::fromStdString(partial), "PNG"))
+        throw std::runtime_error("Cannot write the texture " + partial);
+    std::filesystem::rename(partial, path);
+    return path;
 }
 
 void FieldGenerator::addFieldGeometries(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig) {
-    // Add grid (background plane)
-    pugi::xml_node grid = worldbodyNode.append_child("geom");
-    grid.append_attribute("name") = "grid";
-    grid.append_attribute("type") = "plane";
-    grid.append_attribute("size") = "50 50 0.1";
-    grid.append_attribute("material") = "grid_mat";
-    grid.append_attribute("pos") = "0 0 0";
-    grid.append_attribute("euler") = "0 0 0";
-    grid.append_attribute("condim") = "3";
-    grid.append_attribute("friction") = "0.01 0.01 0.01";
-
-    // Add ground (grass)
-    addGroundPlane(worldbodyNode, fieldConfig);
-
-    // Add field lines
-    addFieldLines(worldbodyNode, fieldConfig);
-
-    // Add center circle
-    addCenterCircle(worldbodyNode, fieldConfig);
-
-    // Add goals
-    float halfWidth = fieldConfig.width / 2.0f - fieldConfig.line_width / 2.0f;
-    addGoal(worldbodyNode, fieldConfig, "left_goal", -halfWidth, 0.0f);
-    addGoal(worldbodyNode, fieldConfig, "right_goal", halfWidth, static_cast<float>(M_PI));
-}
-
-void FieldGenerator::addGroundPlane(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig) {
-    // Create 4 quadrants to properly tile the gradient texture
-    // Each quadrant gets the gradient applied so shadows align with corners
-
-    float quarterWidth = ((fieldConfig.width + 2) / 4.0f);
-    float quarterHeight = ((fieldConfig.height + 2) / 4.0f);
-    float halfWidth = (fieldConfig.width + 2) / 2.0f;
-    float halfHeight = (fieldConfig.height + 2) / 2.0f;
-
-    // Base grass plane with roughness texture
+    // The field with its border
     pugi::xml_node ground = worldbodyNode.append_child("geom");
     ground.append_attribute("name") = "ground_plane";
     ground.append_attribute("type") = "plane";
     std::ostringstream size;
-    size << (halfWidth) << " " << (halfHeight) << " 0.1";
+    size << (fieldConfig.width / 2.0f + kBorder) << " " << (fieldConfig.height / 2.0f + kBorder) << " 0.1";
     ground.append_attribute("size") = size.str().c_str();
     ground.append_attribute("pos") = "0 0 0.001";
-    ground.append_attribute("euler") = "0 0 0";
-    ground.append_attribute("material") = "roughness_mat";
+    ground.append_attribute("material") = "grass_mat";
     ground.append_attribute("condim") = "3";
     ground.append_attribute("friction") = "0.01 0.01 0.01";
 
-    // Overlay plane with white texture for additional detail
-    pugi::xml_node groundOverlay = worldbodyNode.append_child("geom");
-    groundOverlay.append_attribute("name") = "ground_overlay";
-    groundOverlay.append_attribute("type") = "plane";
-    groundOverlay.append_attribute("size") = size.str().c_str();
-    groundOverlay.append_attribute("pos") = "0 0 0.002";  // Slightly above base plane
-    groundOverlay.append_attribute("euler") = "0 0 0";
-    groundOverlay.append_attribute("material") = "gradient_mat";
-    groundOverlay.append_attribute("contype") = "0";  // No collision
-    groundOverlay.append_attribute("conaffinity") = "0";
+    addLines(worldbodyNode, fieldConfig);
+
+    addGoal(worldbodyNode, fieldConfig, "left_goal", -1.0f);
+    addGoal(worldbodyNode, fieldConfig, "right_goal", 1.0f);
 }
 
-std::vector<LineSegment> FieldGenerator::calculateFieldLines(const FieldConfig& fieldConfig) {
-    std::vector<LineSegment> lines;
-
-    // Boundary line centers are inset by half the line width so their outer
-    // edges sit exactly at ±width/2 and ±height/2 (the declared field dimensions).
-    float halfWidth = fieldConfig.width / 2.0f - fieldConfig.line_width / 2.0f;
-    float halfHeight = fieldConfig.height / 2.0f - fieldConfig.line_width / 2.0f;
-    float z = 0.004f;  // Slightly above ground
-    float overlap = fieldConfig.line_width / 2.0f;
-
-    // Boundary lines (extended by 4cm on each side)
-    // Top boundary - extend horizontally
-    lines.push_back({-halfWidth - overlap, halfHeight, z, halfWidth + overlap, halfHeight, z});
-    // Bottom boundary - extend horizontally
-    lines.push_back({-halfWidth - overlap, -halfHeight, z, halfWidth + overlap, -halfHeight, z});
-    // Left boundary - extend vertically
-    lines.push_back({-halfWidth, -halfHeight - overlap, z, -halfWidth, halfHeight + overlap, z});
-    // Right boundary - extend vertically
-    lines.push_back({halfWidth, -halfHeight - overlap, z, halfWidth, halfHeight + overlap, z});
-
-    // Halfway line - extend vertically
-    lines.push_back({0, -halfHeight - overlap, z, 0, halfHeight + overlap, z});
-
-    // Goal area - Left
-    float goalAreaHalfHeight = fieldConfig.goal_area_height / 2.0f;
-    // Top horizontal line - extend horizontally
-    lines.push_back({-halfWidth, goalAreaHalfHeight, z, -halfWidth + fieldConfig.goal_area_width + overlap, goalAreaHalfHeight, z});
-    // Bottom horizontal line - extend horizontally
-    lines.push_back({-halfWidth, -goalAreaHalfHeight, z, -halfWidth + fieldConfig.goal_area_width + overlap, -goalAreaHalfHeight, z});
-    // Vertical line - extend vertically
-    lines.push_back({-halfWidth + fieldConfig.goal_area_width, -goalAreaHalfHeight - overlap, z, -halfWidth + fieldConfig.goal_area_width,
-                     goalAreaHalfHeight + overlap, z});
-
-    // Goal area - Right
-    // Top horizontal line - extend horizontally
-    lines.push_back({halfWidth, goalAreaHalfHeight, z, halfWidth - fieldConfig.goal_area_width - overlap, goalAreaHalfHeight, z});
-    // Bottom horizontal line - extend horizontally
-    lines.push_back({halfWidth, -goalAreaHalfHeight, z, halfWidth - fieldConfig.goal_area_width - overlap, -goalAreaHalfHeight, z});
-    // Vertical line - extend vertically
-    lines.push_back({halfWidth - fieldConfig.goal_area_width, -goalAreaHalfHeight - overlap, z, halfWidth - fieldConfig.goal_area_width,
-                     goalAreaHalfHeight + overlap, z});
-
-    // Penalty area - Left
-    float penaltyAreaHalfHeight = fieldConfig.penalty_area_height / 2.0f;
-    // Top horizontal line - extend horizontally
-    lines.push_back({-halfWidth, penaltyAreaHalfHeight, z, -halfWidth + fieldConfig.penalty_area_width + overlap, penaltyAreaHalfHeight, z});
-    // Bottom horizontal line - extend horizontally
-    lines.push_back({-halfWidth, -penaltyAreaHalfHeight, z, -halfWidth + fieldConfig.penalty_area_width + overlap, -penaltyAreaHalfHeight, z});
-    // Vertical line - extend vertically
-    lines.push_back({-halfWidth + fieldConfig.penalty_area_width, -penaltyAreaHalfHeight - overlap, z, -halfWidth + fieldConfig.penalty_area_width,
-                     penaltyAreaHalfHeight + overlap, z});
-
-    // Penalty area - Right
-    // Top horizontal line - extend horizontally
-    lines.push_back({halfWidth, penaltyAreaHalfHeight, z, halfWidth - fieldConfig.penalty_area_width - overlap, penaltyAreaHalfHeight, z});
-    // Bottom horizontal line - extend horizontally
-    lines.push_back({halfWidth, -penaltyAreaHalfHeight, z, halfWidth - fieldConfig.penalty_area_width - overlap, -penaltyAreaHalfHeight, z});
-    // Vertical line - extend vertically
-    lines.push_back({halfWidth - fieldConfig.penalty_area_width, -penaltyAreaHalfHeight - overlap, z, halfWidth - fieldConfig.penalty_area_width,
-                     penaltyAreaHalfHeight + overlap, z});
-
-    return lines;
-}
-
-void FieldGenerator::addFieldLines(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig) {
-    std::vector<LineSegment> lines = calculateFieldLines(fieldConfig);
-
-    int lineIndex = 0;
-    for (const auto& line : lines) {
-        std::string lineName = "field_line_" + std::to_string(lineIndex++);
-        addLineSegment(worldbodyNode, lineName, line, fieldConfig.line_width);
+void FieldGenerator::addLines(pugi::xml_node& worldbodyNode, const FieldConfig& field) {
+    // Straight pieces of paint, as (x1, y1, x2, y2) of their centre line. The outer edges of the
+    // touch and goal lines are at the declared size of the field; every piece is longer by half
+    // the line width at both ends, so that the corners are closed.
+    const float line = field.line_width;
+    const float halfLength = field.width / 2.0f - line / 2.0f;
+    const float halfWidth = field.height / 2.0f - line / 2.0f;
+    std::vector<std::array<float, 4>> pieces = {
+        {-halfLength, halfWidth, halfLength, halfWidth},
+        {-halfLength, -halfWidth, halfLength, -halfWidth},
+        {-halfLength, -halfWidth, -halfLength, halfWidth},
+        {halfLength, -halfWidth, halfLength, halfWidth},
+        {0.0f, -halfWidth, 0.0f, halfWidth},
+    };
+    for (float side : {-1.0f, 1.0f}) {
+        // Goal and penalty areas, open on the goal line
+        for (auto [depth, span] :
+             {std::pair{field.goal_area_width, field.goal_area_height}, std::pair{field.penalty_area_width, field.penalty_area_height}}) {
+            const float goalLine = side * halfLength, inner = side * (halfLength - depth);
+            pieces.push_back({goalLine, span / 2.0f, inner, span / 2.0f});
+            pieces.push_back({goalLine, -span / 2.0f, inner, -span / 2.0f});
+            pieces.push_back({inner, -span / 2.0f, inner, span / 2.0f});
+        }
+        // Penalty mark: a cross three line widths long (pieces are extended by the half widths)
+        const float mark = side * (field.width / 2.0f - field.penalty_mark_distance);
+        pieces.push_back({mark - line, 0.0f, mark + line, 0.0f});
+        pieces.push_back({mark, -line, mark, line});
+    }
+    pieces.push_back({-line, 0.0f, line, 0.0f});  // centre mark, across the halfway line
+    // Centre circle: short chords, at most 1 mm off the circle
+    const int chords = 160;
+    for (int i = 0; i < chords; ++i) {
+        const float a1 = 2.0f * static_cast<float>(M_PI) * i / chords, a2 = 2.0f * static_cast<float>(M_PI) * (i + 1) / chords;
+        pieces.push_back({field.center_radius * std::cos(a1), field.center_radius * std::sin(a1), field.center_radius * std::cos(a2),
+                          field.center_radius * std::sin(a2)});
     }
 
-    // Add penalty marks as crosses (two perpendicular line segments)
-    // Each penalty mark is a cross: 24cm x 8cm (two segments intersecting at center)
-    float halfWidth = fieldConfig.width / 2.0f;
-    float penaltyMarkZ = 0.004f;
-    float crossLength = fieldConfig.line_width * 3.0f;  // 24 cm total length
-    float crossWidth = fieldConfig.line_width;          // same as line width
-    float halfCrossLength = crossLength / 2.0f;         // 12 cm from center
-    float halfCrossWidth = crossWidth / 2.0f;           // 4 cm from center
-
-    // Left penalty mark - horizontal segment
-    LineSegment leftHorizontal = {-halfWidth + fieldConfig.penalty_mark_distance - halfCrossLength, 0, penaltyMarkZ,
-                                  -halfWidth + fieldConfig.penalty_mark_distance + halfCrossLength, 0, penaltyMarkZ};
-    addLineSegment(worldbodyNode, "penalty_mark_left_horizontal", leftHorizontal, crossWidth);
-
-    // Left penalty mark - vertical segment
-    LineSegment leftVertical = {-halfWidth + fieldConfig.penalty_mark_distance, -halfCrossLength, penaltyMarkZ,
-                                -halfWidth + fieldConfig.penalty_mark_distance, halfCrossLength,  penaltyMarkZ};
-    addLineSegment(worldbodyNode, "penalty_mark_left_vertical", leftVertical, crossWidth);
-
-    // Right penalty mark - horizontal segment
-    LineSegment rightHorizontal = {halfWidth - fieldConfig.penalty_mark_distance - halfCrossLength, 0, penaltyMarkZ,
-                                   halfWidth - fieldConfig.penalty_mark_distance + halfCrossLength, 0, penaltyMarkZ};
-    addLineSegment(worldbodyNode, "penalty_mark_right_horizontal", rightHorizontal, crossWidth);
-
-    // Right penalty mark - vertical segment
-    LineSegment rightVertical = {halfWidth - fieldConfig.penalty_mark_distance, -halfCrossLength, penaltyMarkZ,
-                                 halfWidth - fieldConfig.penalty_mark_distance, halfCrossLength,  penaltyMarkZ};
-    addLineSegment(worldbodyNode, "penalty_mark_right_vertical", rightVertical, crossWidth);
-
-    // Center mark - horizontal segment
-    LineSegment centerHorizontal = {-halfCrossLength, 0, penaltyMarkZ, halfCrossLength, 0, penaltyMarkZ};
-    addLineSegment(worldbodyNode, "center_mark_horizontal", centerHorizontal, crossWidth);
-}
-
-void FieldGenerator::addLineSegment(pugi::xml_node& worldbodyNode, const std::string& name, const LineSegment& segment, float width) {
-    // Calculate center position
-    float cx = (segment.x1 + segment.x2) / 2.0f;
-    float cy = (segment.y1 + segment.y2) / 2.0f;
-    float cz = (segment.z1 + segment.z2) / 2.0f;
-
-    // Calculate length
-    float dx = segment.x2 - segment.x1;
-    float dy = segment.y2 - segment.y1;
-    float dz = segment.z2 - segment.z1;
-    float length = std::sqrt(dx * dx + dy * dy + dz * dz);
-
-    // Calculate rotation angle around z-axis
-    float angle = std::atan2(dy, dx);
-
-    // Create box geom for flat rectangular lines
-    pugi::xml_node line = worldbodyNode.append_child("geom");
-    line.append_attribute("name") = name.c_str();
-    line.append_attribute("type") = "box";
-
-    // Size: half-length, half-width, half-height (very thin in z direction)
-    std::ostringstream sizeStream;
-    sizeStream << (length / 2.0f) << " " << (width / 2.0f) << " 0.001";
-    line.append_attribute("size") = sizeStream.str().c_str();
-
-    // Position at center
-    std::ostringstream posStream;
-    posStream << cx << " " << cy << " " << cz;
-    line.append_attribute("pos") = posStream.str().c_str();
-
-    // Rotation: only rotate around z-axis to align with line direction
-    std::ostringstream eulerStream;
-    eulerStream << "0 0 " << angle;
-    line.append_attribute("euler") = eulerStream.str().c_str();
-
-    line.append_attribute("material") = "lines_mat";
-    line.append_attribute("contype") = "0";
-    line.append_attribute("conaffinity") = "0";
-}
-
-void FieldGenerator::addCenterCircle(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig) {
-    // Approximate circle with multiple box segments
-    int numSegments = 100;  // More segments = smoother circle
-    float radius = fieldConfig.center_radius;
-    float z = 0.004f;
-    float anglePerSegment = (2.0f * M_PI) / numSegments;
-
-    // Add small overlap to prevent gaps between segments
-    // Overlap angle is proportional to line width relative to circle circumference
-    float overlapAngle = (fieldConfig.line_width / (2.0f * M_PI * radius)) * 0.5f;
-
-    for (int i = 0; i < numSegments; ++i) {
-        float angle1 = anglePerSegment * i - overlapAngle;
-        float angle2 = anglePerSegment * (i + 1) + overlapAngle;
-
-        LineSegment segment;
-        segment.x1 = radius * std::cos(angle1);
-        segment.y1 = radius * std::sin(angle1);
-        segment.z1 = z;
-        segment.x2 = radius * std::cos(angle2);
-        segment.y2 = radius * std::sin(angle2);
-        segment.z2 = z;
-
-        std::string segmentName = "center_circle_seg_" + std::to_string(i);
-        addLineSegment(worldbodyNode, segmentName, segment, fieldConfig.line_width);
+    // Flat rectangles (finite planes) 2 mm above the grass, enough for the depth buffer to tell them
+    // apart: no sides to see. Visual only, the ball rolls on the ground plane.
+    constexpr float lift = 0.002f;
+    for (size_t i = 0; i < pieces.size(); ++i) {
+        const auto [x1, y1, x2, y2] = pieces[i];
+        const bool chord = i >= pieces.size() - chords;
+        // Chords are lengthened just enough to overlap, the other pieces by half the line width
+        const float halfPiece = std::hypot(x2 - x1, y2 - y1) / 2.0f + (chord ? 0.002f : line / 2.0f);
+        pugi::xml_node geom = worldbodyNode.append_child("geom");
+        geom.append_attribute("name") = ("field_line_" + std::to_string(i)).c_str();
+        geom.append_attribute("type") = "plane";
+        std::ostringstream pos, halfSize, euler;
+        pos << (x1 + x2) / 2.0f << " " << (y1 + y2) / 2.0f << " " << 0.001f + lift;
+        halfSize << halfPiece << " " << line / 2.0f << " " << line;  // the third is the spacing of the rendering grid
+        euler << "0 0 " << std::atan2(y2 - y1, x2 - x1);
+        geom.append_attribute("pos") = pos.str().c_str();
+        geom.append_attribute("size") = halfSize.str().c_str();
+        geom.append_attribute("euler") = euler.str().c_str();
+        geom.append_attribute("material") = "paint_mat";
+        geom.append_attribute("contype") = "0";
+        geom.append_attribute("conaffinity") = "0";
     }
 }
 
-void FieldGenerator::addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig, const std::string& goalPrefix, float xPosition,
-                             float yawRotation) {
-    // Goal dimensions from FieldConfig
-    float goalWidth = fieldConfig.goal_width;
-    float goalHeight = fieldConfig.goal_height;
-    float goalDepth = fieldConfig.goal_depth;
-    float postRadius = fieldConfig.line_width / 2.0f;
+void FieldGenerator::addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& field, const std::string& name, float side) {
+    // The goal is the free space between the posts (goalWidth), under the crossbar (goalHeight) and
+    // behind the goal line (goalDepth). Posts and crossbar are as thick as the lines and stand on the
+    // goal line; a thinner frame holds the net.
+    const float post = field.line_width / 2.0f;                      // radius of posts and crossbar
+    const float frame = post / 2.0f;                                 // radius of the frame of the net
+    constexpr float strand = 0.003f;                                 // radius of the strands of the net
+    constexpr float mesh = 0.10f;                                    // spacing of the strands
+    const float goalLine = side * (field.width / 2.0f - post);       // axis of the posts
+    const float back = goalLine + side * (post + field.goal_depth);  // the net at the back
+    const float postY = field.goal_width / 2.0f + post;              // axis of the posts
+    const float barZ = field.goal_height + post;                     // axis of the crossbar
+    const float bottom = goalLine + side * post;                     // where the net starts, behind the posts
 
-    float halfGoalWidth = goalWidth / 2.0f;
+    int count = 0;
+    // A cylinder between two points; frame and posts collide, the strands are drawn only
+    auto tube = [&](float x1, float y1, float z1, float x2, float y2, float z2, float radius, const char* rgba, bool collides) {
+        pugi::xml_node geom = worldbodyNode.append_child("geom");
+        geom.append_attribute("name") = (name + "_" + std::to_string(count++)).c_str();
+        geom.append_attribute("type") = "cylinder";
+        std::ostringstream fromTo;
+        fromTo << x1 << " " << y1 << " " << z1 << " " << x2 << " " << y2 << " " << z2;
+        geom.append_attribute("fromto") = fromTo.str().c_str();
+        geom.append_attribute("size") = radius;
+        geom.append_attribute("rgba") = rgba;
+        if (!collides) {
+            geom.append_attribute("contype") = "0";
+            geom.append_attribute("conaffinity") = "0";
+        }
+    };
 
-    // Determine direction multiplier based on which goal this is
-    float directionSign = (yawRotation > 0) ? 1.0f : -1.0f;
+    // Posts (up to the top of the crossbar) and crossbar
+    constexpr const char* white = "0.92 0.92 0.92 1";
+    for (float y : {-postY, postY})
+        tube(goalLine, y, 0.0f, goalLine, y, barZ + post, post, white, true);
+    tube(goalLine, -postY, barZ, goalLine, postY, barZ, post, white, true);
 
-    // Calculate goal position (posts are at the goal line)
-    float goalX = xPosition;
+    // Frame: back posts, bars on the ground and at the height of the crossbar
+    constexpr const char* gray = "0.75 0.75 0.75 1";
+    for (float y : {-postY, postY}) {
+        tube(back, y, 0.0f, back, y, barZ, frame, gray, true);
+        tube(bottom, y, frame, back, y, frame, frame, gray, true);
+        tube(goalLine, y, barZ, back, y, barZ, frame, gray, true);
+    }
+    tube(back, -postY, frame, back, postY, frame, frame, gray, true);
+    tube(back, -postY, barZ, back, postY, barZ, frame, gray, true);
 
-    std::ostringstream postSize;
-    postSize << postRadius << " " << (goalHeight / 2.0f);
-    std::ostringstream backPostSize;
-    backPostSize << (postRadius / 2.0f) << " " << (goalHeight / 2.0f);
-
-    std::ostringstream crossbarSize;
-    crossbarSize << postRadius << " " << ((goalWidth / 2.0f) + postRadius);
-    std::ostringstream backCrossbarSize;
-    backCrossbarSize << (postRadius / 2.0f) << " " << (goalWidth / 2.0f);
-
-    std::ostringstream depthSize;
-    depthSize << (postRadius / 2.0f) << " " << (goalDepth / 2.0f);
-
-    std::string color = "0.8 0.8 0.8 1.0";  // Light gray color for goal posts
-
-    // Add front left post (capsule)
-    pugi::xml_node leftPost = worldbodyNode.append_child("geom");
-    leftPost.append_attribute("name") = (goalPrefix + "_left_post").c_str();
-    leftPost.append_attribute("type") = "capsule";
-    std::ostringstream leftPostSize;
-    leftPostSize << postRadius;
-    leftPost.append_attribute("size") = leftPostSize.str().c_str();
-    std::ostringstream leftPostFromTo;
-    leftPostFromTo << goalX << " " << halfGoalWidth << " 0 " << goalX << " " << halfGoalWidth << " " << goalHeight;
-    leftPost.append_attribute("fromto") = leftPostFromTo.str().c_str();
-    leftPost.append_attribute("rgba") = color.c_str();
-
-    // Add front right post (capsule)
-    pugi::xml_node rightPost = worldbodyNode.append_child("geom");
-    rightPost.append_attribute("name") = (goalPrefix + "_right_post").c_str();
-    rightPost.append_attribute("type") = "capsule";
-    rightPost.append_attribute("size") = leftPostSize.str().c_str();
-    std::ostringstream rightPostFromTo;
-    rightPostFromTo << goalX << " " << -halfGoalWidth << " 0 " << goalX << " " << -halfGoalWidth << " " << goalHeight;
-    rightPost.append_attribute("fromto") = rightPostFromTo.str().c_str();
-    rightPost.append_attribute("rgba") = color.c_str();
-
-    // Add front crossbar (capsule connecting top of front posts)
-    pugi::xml_node crossbar = worldbodyNode.append_child("geom");
-    crossbar.append_attribute("name") = (goalPrefix + "_crossbar").c_str();
-    crossbar.append_attribute("type") = "capsule";
-    crossbar.append_attribute("size") = leftPostSize.str().c_str();
-    std::ostringstream crossbarFromTo;
-    crossbarFromTo << goalX << " " << -halfGoalWidth << " " << goalHeight << " " << goalX << " " << halfGoalWidth << " " << goalHeight;
-    crossbar.append_attribute("fromto") = crossbarFromTo.str().c_str();
-    crossbar.append_attribute("rgba") = color.c_str();
-
-    // Add back left post (capsule)
-    pugi::xml_node leftBackPost = worldbodyNode.append_child("geom");
-    leftBackPost.append_attribute("name") = (goalPrefix + "_left_back_post").c_str();
-    leftBackPost.append_attribute("type") = "capsule";
-    std::ostringstream backPostSizeStr;
-    backPostSizeStr << (postRadius / 2.0f);
-    leftBackPost.append_attribute("size") = backPostSizeStr.str().c_str();
-    std::ostringstream leftBackPostFromTo;
-    leftBackPostFromTo << (goalX + directionSign * goalDepth) << " " << halfGoalWidth << " 0 " << (goalX + directionSign * goalDepth) << " "
-                       << halfGoalWidth << " " << goalHeight;
-    leftBackPost.append_attribute("fromto") = leftBackPostFromTo.str().c_str();
-    leftBackPost.append_attribute("rgba") = color.c_str();
-
-    // Add back right post (capsule)
-    pugi::xml_node rightBackPost = worldbodyNode.append_child("geom");
-    rightBackPost.append_attribute("name") = (goalPrefix + "_right_back_post").c_str();
-    rightBackPost.append_attribute("type") = "capsule";
-    rightBackPost.append_attribute("size") = backPostSizeStr.str().c_str();
-    std::ostringstream rightBackPostFromTo;
-    rightBackPostFromTo << (goalX + directionSign * goalDepth) << " " << -halfGoalWidth << " 0 " << (goalX + directionSign * goalDepth) << " "
-                        << -halfGoalWidth << " " << goalHeight;
-    rightBackPost.append_attribute("fromto") = rightBackPostFromTo.str().c_str();
-    rightBackPost.append_attribute("rgba") = color.c_str();
-
-    // Add back crossbar (capsule connecting top of back posts)
-    pugi::xml_node backCrossbar = worldbodyNode.append_child("geom");
-    backCrossbar.append_attribute("name") = (goalPrefix + "_back_crossbar").c_str();
-    backCrossbar.append_attribute("type") = "capsule";
-    backCrossbar.append_attribute("size") = backPostSizeStr.str().c_str();
-    std::ostringstream backCrossbarFromTo;
-    backCrossbarFromTo << (goalX + directionSign * goalDepth) << " " << -halfGoalWidth << " " << goalHeight << " "
-                       << (goalX + directionSign * goalDepth) << " " << halfGoalWidth << " " << goalHeight;
-    backCrossbar.append_attribute("fromto") = backCrossbarFromTo.str().c_str();
-    backCrossbar.append_attribute("rgba") = color.c_str();
-
-    // Add left side bar (capsule connecting left posts at top)
-    pugi::xml_node leftSideBar = worldbodyNode.append_child("geom");
-    leftSideBar.append_attribute("name") = (goalPrefix + "_left_side_bar").c_str();
-    leftSideBar.append_attribute("type") = "capsule";
-    leftSideBar.append_attribute("size") = backPostSizeStr.str().c_str();
-    std::ostringstream leftSideBarFromTo;
-    leftSideBarFromTo << goalX << " " << halfGoalWidth << " " << goalHeight << " " << (goalX + directionSign * goalDepth) << " " << halfGoalWidth
-                      << " " << goalHeight;
-    leftSideBar.append_attribute("fromto") = leftSideBarFromTo.str().c_str();
-    leftSideBar.append_attribute("rgba") = color.c_str();
-
-    // Add right side bar (capsule connecting right posts at top)
-    pugi::xml_node rightSideBar = worldbodyNode.append_child("geom");
-    rightSideBar.append_attribute("name") = (goalPrefix + "_right_side_bar").c_str();
-    rightSideBar.append_attribute("type") = "capsule";
-    rightSideBar.append_attribute("size") = backPostSizeStr.str().c_str();
-    std::ostringstream rightSideBarFromTo;
-    rightSideBarFromTo << goalX << " " << -halfGoalWidth << " " << goalHeight << " " << (goalX + directionSign * goalDepth) << " " << -halfGoalWidth
-                       << " " << goalHeight;
-    rightSideBar.append_attribute("fromto") = rightSideBarFromTo.str().c_str();
-    rightSideBar.append_attribute("rgba") = color.c_str();
-
-    // Add net - grid of small cylinders
-    float netRadius = 0.002f;                   // 1cm radius for net strands
-    float netSpacing = 0.10f;                   // 10cm spacing between strands
-    std::string netColor = "0.7 0.7 0.7 0.75";  // Semi-transparent white
-
-    // Vertical net strands (parallel to Y-axis)
-    int numVerticalStrands = static_cast<int>(goalHeight / netSpacing) + 1;
-    for (int i = 0; i <= numVerticalStrands; ++i) {
-        float z = i * netSpacing;
-        if (z > goalHeight)
-            z = goalHeight;
-
-        // Horizontal strand along width
-        pugi::xml_node vertStrand = worldbodyNode.append_child("geom");
-        std::ostringstream vertStrandName;
-        vertStrandName << goalPrefix << "_net_horiz_" << i;
-        vertStrand.append_attribute("name") = vertStrandName.str().c_str();
-        vertStrand.append_attribute("type") = "cylinder";
-        std::ostringstream vertStrandSize;
-        vertStrandSize << netRadius << " " << (goalWidth / 2.0f);
-        vertStrand.append_attribute("size") = vertStrandSize.str().c_str();
-        std::ostringstream vertStrandPos;
-        vertStrandPos << (goalX + directionSign * goalDepth) << " 0 " << z;
-        vertStrand.append_attribute("pos") = vertStrandPos.str().c_str();
-        vertStrand.append_attribute("euler") = "1.5708 0 0";  // Rotate to align with Y-axis
-        vertStrand.append_attribute("rgba") = netColor.c_str();
-        vertStrand.append_attribute("contype") = "0";
-        vertStrand.append_attribute("conaffinity") = "0";
+    // Net: strands every 10 cm at the back, on the sides and on top
+    constexpr const char* net = "0.85 0.85 0.85 1";
+    const float depth = std::abs(back - bottom);
+    for (float z = mesh; z < barZ; z += mesh) {
+        tube(back, -postY, z, back, postY, z, strand, net, false);
+        for (float y : {-postY, postY})
+            tube(bottom, y, z, back, y, z, strand, net, false);
+    }
+    for (float y = -postY + mesh; y < postY; y += mesh) {
+        tube(back, y, 0.0f, back, y, barZ, strand, net, false);
+        tube(goalLine, y, barZ, back, y, barZ, strand, net, false);
+    }
+    for (float d = mesh; d < depth; d += mesh) {
+        const float x = bottom + side * d;
+        for (float y : {-postY, postY})
+            tube(x, y, 0.0f, x, y, barZ, strand, net, false);
+        tube(x, -postY, barZ, x, postY, barZ, strand, net, false);
     }
 
-    // Horizontal net strands (parallel to Z-axis)
-    int numHorizontalStrands = static_cast<int>(goalWidth / netSpacing) + 1;
-    for (int i = 0; i <= numHorizontalStrands; ++i) {
-        float y = -halfGoalWidth + i * netSpacing;
-        if (y > halfGoalWidth)
-            y = halfGoalWidth;
-
-        // Vertical strand along height
-        pugi::xml_node horizStrand = worldbodyNode.append_child("geom");
-        std::ostringstream horizStrandName;
-        horizStrandName << goalPrefix << "_net_vert_" << i;
-        horizStrand.append_attribute("name") = horizStrandName.str().c_str();
-        horizStrand.append_attribute("type") = "cylinder";
-        std::ostringstream horizStrandSize;
-        horizStrandSize << netRadius << " " << (goalHeight / 2.0f);
-        horizStrand.append_attribute("size") = horizStrandSize.str().c_str();
-        std::ostringstream horizStrandPos;
-        horizStrandPos << (goalX + directionSign * goalDepth) << " " << y << " " << (goalHeight / 2.0f);
-        horizStrand.append_attribute("pos") = horizStrandPos.str().c_str();
-        horizStrand.append_attribute("rgba") = netColor.c_str();
-        horizStrand.append_attribute("contype") = "0";
-        horizStrand.append_attribute("conaffinity") = "0";
-    }
-
-    // Side nets (left and right sides connecting front to back)
-    // Left side net - vertical strands
-    for (int i = 0; i <= numVerticalStrands; ++i) {
-        float z = i * netSpacing;
-        if (z > goalHeight)
-            z = goalHeight;
-
-        pugi::xml_node leftSideStrand = worldbodyNode.append_child("geom");
-        std::ostringstream leftSideStrandName;
-        leftSideStrandName << goalPrefix << "_net_left_side_horiz_" << i;
-        leftSideStrand.append_attribute("name") = leftSideStrandName.str().c_str();
-        leftSideStrand.append_attribute("type") = "cylinder";
-        std::ostringstream leftSideStrandSize;
-        leftSideStrandSize << netRadius << " " << (goalDepth / 2.0f);
-        leftSideStrand.append_attribute("size") = leftSideStrandSize.str().c_str();
-        std::ostringstream leftSideStrandPos;
-        leftSideStrandPos << (goalX + directionSign * goalDepth / 2.0f) << " " << halfGoalWidth << " " << z;
-        leftSideStrand.append_attribute("pos") = leftSideStrandPos.str().c_str();
-        std::ostringstream leftSideEuler;
-        leftSideEuler << "0 " << (directionSign > 0 ? 1.5708 : -1.5708) << " 0";
-        leftSideStrand.append_attribute("euler") = leftSideEuler.str().c_str();
-        leftSideStrand.append_attribute("rgba") = netColor.c_str();
-        leftSideStrand.append_attribute("contype") = "0";
-        leftSideStrand.append_attribute("conaffinity") = "0";
-    }
-
-    // Right side net - vertical strands
-    for (int i = 0; i <= numVerticalStrands; ++i) {
-        float z = i * netSpacing;
-        if (z > goalHeight)
-            z = goalHeight;
-
-        pugi::xml_node rightSideStrand = worldbodyNode.append_child("geom");
-        std::ostringstream rightSideStrandName;
-        rightSideStrandName << goalPrefix << "_net_right_side_horiz_" << i;
-        rightSideStrand.append_attribute("name") = rightSideStrandName.str().c_str();
-        rightSideStrand.append_attribute("type") = "cylinder";
-        std::ostringstream rightSideStrandSize;
-        rightSideStrandSize << netRadius << " " << (goalDepth / 2.0f);
-        rightSideStrand.append_attribute("size") = rightSideStrandSize.str().c_str();
-        std::ostringstream rightSideStrandPos;
-        rightSideStrandPos << (goalX + directionSign * goalDepth / 2.0f) << " " << -halfGoalWidth << " " << z;
-        rightSideStrand.append_attribute("pos") = rightSideStrandPos.str().c_str();
-        std::ostringstream rightSideEuler;
-        rightSideEuler << "0 " << (directionSign > 0 ? 1.5708 : -1.5708) << " 0";
-        rightSideStrand.append_attribute("euler") = rightSideEuler.str().c_str();
-        rightSideStrand.append_attribute("rgba") = netColor.c_str();
-        rightSideStrand.append_attribute("contype") = "0";
-        rightSideStrand.append_attribute("conaffinity") = "0";
-    }
-
-    // Left side net - horizontal strands (along depth)
-    int numDepthStrands = static_cast<int>(goalDepth / netSpacing) + 1;
-    for (int i = 0; i <= numDepthStrands; ++i) {
-        float x = goalX + directionSign * i * netSpacing;
-        if (std::abs(x - goalX) > goalDepth)
-            x = goalX + directionSign * goalDepth;
-
-        pugi::xml_node leftDepthStrand = worldbodyNode.append_child("geom");
-        std::ostringstream leftDepthStrandName;
-        leftDepthStrandName << goalPrefix << "_net_left_side_vert_" << i;
-        leftDepthStrand.append_attribute("name") = leftDepthStrandName.str().c_str();
-        leftDepthStrand.append_attribute("type") = "cylinder";
-        std::ostringstream leftDepthStrandSize;
-        leftDepthStrandSize << netRadius << " " << (goalHeight / 2.0f);
-        leftDepthStrand.append_attribute("size") = leftDepthStrandSize.str().c_str();
-        std::ostringstream leftDepthStrandPos;
-        leftDepthStrandPos << x << " " << halfGoalWidth << " " << (goalHeight / 2.0f);
-        leftDepthStrand.append_attribute("pos") = leftDepthStrandPos.str().c_str();
-        leftDepthStrand.append_attribute("rgba") = netColor.c_str();
-        leftDepthStrand.append_attribute("contype") = "0";
-        leftDepthStrand.append_attribute("conaffinity") = "0";
-    }
-
-    // Right side net - horizontal strands (along depth)
-    for (int i = 0; i <= numDepthStrands; ++i) {
-        float x = goalX + directionSign * i * netSpacing;
-        if (std::abs(x - goalX) > goalDepth)
-            x = goalX + directionSign * goalDepth;
-
-        pugi::xml_node rightDepthStrand = worldbodyNode.append_child("geom");
-        std::ostringstream rightDepthStrandName;
-        rightDepthStrandName << goalPrefix << "_net_right_side_vert_" << i;
-        rightDepthStrand.append_attribute("name") = rightDepthStrandName.str().c_str();
-        rightDepthStrand.append_attribute("type") = "cylinder";
-        std::ostringstream rightDepthStrandSize;
-        rightDepthStrandSize << netRadius << " " << (goalHeight / 2.0f);
-        rightDepthStrand.append_attribute("size") = rightDepthStrandSize.str().c_str();
-        std::ostringstream rightDepthStrandPos;
-        rightDepthStrandPos << x << " " << -halfGoalWidth << " " << (goalHeight / 2.0f);
-        rightDepthStrand.append_attribute("pos") = rightDepthStrandPos.str().c_str();
-        rightDepthStrand.append_attribute("rgba") = netColor.c_str();
-        rightDepthStrand.append_attribute("contype") = "0";
-        rightDepthStrand.append_attribute("conaffinity") = "0";
+    // The strands do not collide: the net stops the ball (and the robots) with thin invisible
+    // panels at the back, on the sides and on top (group 3, hidden).
+    constexpr float halfThickness = 0.01f;
+    const float middle = (bottom + back) / 2.0f;
+    struct Panel {
+            const char* name;
+            float x, y, z, halfX, halfY, halfZ;
+    };
+    for (const Panel& panel : {Panel{"back", back, 0.0f, barZ / 2.0f, halfThickness, postY, barZ / 2.0f},
+                               Panel{"left", middle, postY, barZ / 2.0f, depth / 2.0f, halfThickness, barZ / 2.0f},
+                               Panel{"right", middle, -postY, barZ / 2.0f, depth / 2.0f, halfThickness, barZ / 2.0f},
+                               Panel{"top", middle, 0.0f, barZ, depth / 2.0f, postY, halfThickness}}) {
+        pugi::xml_node geom = worldbodyNode.append_child("geom");
+        geom.append_attribute("name") = (name + "_net_" + panel.name).c_str();
+        geom.append_attribute("type") = "box";
+        std::ostringstream pos, halfSize;
+        pos << panel.x << " " << panel.y << " " << panel.z;
+        halfSize << panel.halfX << " " << panel.halfY << " " << panel.halfZ;
+        geom.append_attribute("pos") = pos.str().c_str();
+        geom.append_attribute("size") = halfSize.str().c_str();
+        geom.append_attribute("group") = "3";
     }
 }
 
@@ -654,10 +336,14 @@ void FieldGenerator::addBall(pugi::xml_node& assetNode, pugi::xml_node& worldbod
     // White, so that the texture keeps its own colors (rgba multiplies it).
     ballMat.append_attribute("rgba") = "1 1 1 1";
 
+    // The mesh, modelled with a mean radius of kMeshRadius, scaled to the ball's
+    constexpr float kMeshRadius = 0.1123f;
     pugi::xml_node ballMesh = assetNode.append_child("mesh");
     ballMesh.append_attribute("name") = "ball_mesh";
     std::string ballMeshPath = std::string(PROJECT_ROOT) + "/resources/meshes/ball/ball.obj";
     ballMesh.append_attribute("file") = ballMeshPath.c_str();
+    const std::string meshScale = std::to_string(ballRadius / kMeshRadius);
+    ballMesh.append_attribute("scale") = (meshScale + " " + meshScale + " " + meshScale).c_str();
 
     // Add ball body
     pugi::xml_node ballBody = worldbodyNode.append_child("body");
@@ -683,14 +369,24 @@ void FieldGenerator::addBall(pugi::xml_node& assetNode, pugi::xml_node& worldbod
     inertial.append_attribute("diaginertia") = inertiaStream.str().c_str();
     inertial.append_attribute("pos") = "0 0 0";
 
-    // Add mesh geom (instead of sphere for proper UV mapping)
+    // It collides as a true sphere of the configured radius, round and cheap; the textured mesh is only
+    // drawn (the sphere is in group 3, hidden like the robots' collision geoms)
     pugi::xml_node ballGeom = ballBody.append_child("geom");
     ballGeom.append_attribute("name") = "ball_geom";
-    ballGeom.append_attribute("type") = "mesh";
-    ballGeom.append_attribute("mesh") = "ball_mesh";
-    ballGeom.append_attribute("material") = "ball_mat";
+    ballGeom.append_attribute("type") = "sphere";
+    ballGeom.append_attribute("size") = std::to_string(ballRadius).c_str();
+    ballGeom.append_attribute("group") = "3";
     ballGeom.append_attribute("condim") = "6";
     ballGeom.append_attribute("friction") = "0.8 0.005 0.0005";  // sliding, torsional, rolling
+
+    pugi::xml_node ballVisual = ballBody.append_child("geom");
+    ballVisual.append_attribute("name") = "ball_visual";
+    ballVisual.append_attribute("type") = "mesh";
+    ballVisual.append_attribute("mesh") = "ball_mesh";
+    ballVisual.append_attribute("material") = "ball_mat";
+    ballVisual.append_attribute("contype") = "0";
+    ballVisual.append_attribute("conaffinity") = "0";
+    ballVisual.append_attribute("density") = "0";
 }
 
 }  // namespace spqr
