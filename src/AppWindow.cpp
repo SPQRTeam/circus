@@ -3,7 +3,6 @@
 #include <qaction.h>
 #include <unistd.h>
 
-#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QMenuBar>
@@ -48,7 +47,6 @@ QWidget#toolBar QPushButton { background: #2a2d3a; color: #e6e6e6; border: 1px s
 QWidget#toolBar QPushButton:hover { background: #333748; }
 QWidget#toolBar QPushButton:disabled { background: #23252f; color: #6b6e7d; }
 QLabel#simTime { color: #c8cbd0; font-family: monospace; font-size: 12px; padding-left: 10px; }
-QLabel#stats { color: #c8cbd0; font-family: monospace; font-size: 12px; }
 QLabel#placeholder { background: #141517; color: #5c5f64; font-size: 20px; }
 QWidget#console QPlainTextEdit { background: #15161d; color: #d0d3d8; border: 1px solid #33364a; border-radius: 4px; font-family: monospace; font-size: 11px; }
 QWidget#console QLineEdit { background: #15161d; color: #ffffff; border: 1px solid #3a3e4f; border-radius: 4px; padding: 6px; font-family: monospace; font-size: 11px; }
@@ -115,14 +113,8 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     simTimeLabel->setObjectName("simTime");
     tools->addWidget(openButton);
     tools->addWidget(playPauseButton);
-    tools->addStretch(1);  // buttons on the left, sim time and stats on the right
+    tools->addStretch(1);  // buttons on the left, sim time on the right (the rest is in the Statistics plugin)
     tools->addWidget(simTimeLabel);
-    tools->addSpacing(16);
-    QLabel* statsLabel = new QLabel(toolBar);
-    statsLabel->setObjectName("stats");
-    statsLabel->setTextFormat(Qt::RichText);
-    statsLabel->setToolTip("Circus and its robots' containers; RAM and VRAM out of the machine's total");
-    tools->addWidget(statsLabel);
     connect(openButton, &QPushButton::clicked, this, &AppWindow::openScene);
     connect(playPauseButton, &QPushButton::clicked, this, [this]() { playing ? pauseSimulation() : playSimulation(); });
 
@@ -142,45 +134,6 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
             QString("Sim time  %1:%2").arg(static_cast<int>(time) / 60, 2, 10, QChar('0')).arg(std::fmod(time, 60.0), 4, 'f', 1, QChar('0')));
     });
     clock->start(100);
-
-    // Once a second: physics steps per second against the expected ones (1 / timestep, in real
-    // time), and the load of circus with its robots.
-    QTimer* statsTimer = new QTimer(this);
-    connect(statsTimer, &QTimer::timeout, this,
-            [this, statsLabel, monitor = std::make_shared<SystemMonitor>(), wall = QElapsedTimer(), lastSimTime = 0.0]() mutable {
-                QString frequency = "Freq --";
-                if (mujContext) {
-                    const double timestep = mujContext->model->opt.timestep;
-                    const double simTime = mujContext->data->time;
-                    const double elapsed = wall.isValid() ? wall.restart() / 1000.0 : 0.0;
-                    const double rate = elapsed > 0.0 ? std::max(0.0, simTime - lastSimTime) / timestep / elapsed : 0.0;
-                    const double expected = 1.0 / timestep;
-                    if (!wall.isValid())
-                        wall.start();
-                    lastSimTime = simTime;
-                    // Yellow below 90% of the expected rate, red below 50%
-                    const char* color = !playing || rate >= 0.9 * expected ? "#c8cbd0" : rate >= 0.5 * expected ? "#facc15" : "#ef4444";
-                    frequency = QString("Freq <span style='color:%1'>%2</span> / %3 Hz").arg(color).arg(rate, 0, 'f', 0).arg(expected, 0, 'f', 0);
-                }
-                // Load of circus and of the robots' containers
-                std::vector<std::string> containers;
-                for (const std::shared_ptr<Robot>& robot : RobotManager::instance().getRobots())
-                    if (robot->container)
-                        containers.push_back(robot->container->getId());
-                const SystemMonitor::Usage usage = monitor->sample(containers);
-                const bool gpu = usage.gpuPercent >= 0;
-                statsLabel->setText(
-                    QString("%1&nbsp;&nbsp;&nbsp;CPU %2%&nbsp;&nbsp;&nbsp;GPU %3&nbsp;&nbsp;&nbsp;RAM %4 / %5 "
-                            "GB&nbsp;&nbsp;&nbsp;VRAM %6")
-                        .arg(frequency)
-                        .arg(usage.cpuPercent, 0, 'f', 0)
-                        .arg(gpu ? QString::number(usage.gpuPercent) + "%" : QString("--"))
-                        .arg(usage.ramGiB, 0, 'f', 1)
-                        .arg(usage.ramTotalGiB, 0, 'f', 1)
-                        .arg(gpu ? QString("%1 / %2 GB").arg(usage.vramGiB, 0, 'f', 1).arg(usage.vramTotalGiB, 0, 'f', 1) : QString("--")));
-                updateMinimumSize();  // the stats change the width of the tool bar
-            });
-    statsTimer->start(1000);
 
     if (scenePath) {
         // A scene name is looked up in <config>/scenes; anything else is a path to the scene file

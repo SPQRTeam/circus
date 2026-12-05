@@ -243,14 +243,10 @@ class BoosterT2 : public Robot {
                                              mujData_->time};
             state_writer_.write(&state, sizeof(state));
 
-            // Camera frames don't change between physics substeps -- rendering
-            // happens on the GUI thread on its own cadence -- so only copy and
-            // publish them once per control step, not on every substep.
-            if (!publishImages) {
-                return;
-            }
-            camera->copyFrames(imageBuffer_.data());
-            image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
+            // Camera frames are rendered on the GUI thread on its own cadence: publish each one once, at the first
+            // control step after it was rendered, so that its stamp is the time it shows (within a control step)
+            if (publishImages && camera->copyNewFrames(imageBuffer_.data()))
+                image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
         }
 
         std::map<std::string, Sensor*> getSensors() override {

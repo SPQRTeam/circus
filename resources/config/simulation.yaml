@@ -7,4 +7,5 @@ deploy:
 
 # circus plugins (circus/plugins/<name>): true runs it in the simulation
 plugins:
+  Statistics: true                   # physics rate, load of circus and its robots, camera frame rates
   RoboCup_HSL_GameController: true   # official GameController with automatic referee and its panel

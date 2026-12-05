@@ -112,16 +112,35 @@ class Camera : public Sensor {
             }
             if (rgbEncoding == "nv12")
                 encodeNv12();
+            fresh = true;
         }
 
-        /// Copies the latest frames to out: the colour frame followed by the depth frame (little endian).
-        void copyFrames(uint8_t* out) const {
+        /**
+         * @brief Copies the frames to out, the colour frame followed by the depth frame (little endian), if they were
+         * rendered since the last copy.
+         *
+         * Each frame is copied once: published again later, it would be stamped with a time it no longer shows, and
+         * whoever matches it with the head pose of that time would see the world turned by as much as the head
+         * turned meanwhile.
+         * @return Whether it copied them.
+         */
+        bool copyNewFrames(uint8_t* out) {
             std::lock_guard<std::mutex> lock(frameMutex);
+            if (!fresh)
+                return false;
             std::memcpy(out, rgb.data(), rgb.size());
             std::memcpy(out + rgb.size(), depth.data(), depth.size());
+            fresh = false;
+            ++framesPublished_;
+            return true;
         }
 
-        /// Size in bytes of what copyFrames writes.
+        /// Frames copied by copyNewFrames so far: those sent to the robot.
+        uint64_t framesPublished() const {
+            return framesPublished_.load(std::memory_order_relaxed);
+        }
+
+        /// Size in bytes of what copyNewFrames writes.
         size_t framesBytes() const {
             return rgb.size() + depth.size();
         }
@@ -196,6 +215,8 @@ class Camera : public Sensor {
         std::vector<float> rawDepth;
         std::vector<uint8_t> rgb;  // published frames, in their encodings, guarded by frameMutex
         std::vector<uint8_t> depth;
+        bool fresh = false;  // rendered since the last copyNewFrames, guarded by frameMutex
+        std::atomic<uint64_t> framesPublished_{0};
         mutable std::mutex frameMutex;
 };
 

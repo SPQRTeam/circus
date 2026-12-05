@@ -22,7 +22,6 @@
 #include "frontend/ConsoleWidget.h"
 #include "frontend/Floating.h"
 #include "frontend/SideBar.h"
-#include "frontend/SystemMonitor.h"
 
 namespace spqr {
 
@@ -48,7 +47,7 @@ class AppWindow : public QMainWindow {
 
         static void cleanupSharedMemory();
 
-        // Floating over the 3D view: the tool bar (Open, Play/Pause, sim time, stats) centred on top,
+        // Floating over the 3D view: the tool bar (Open, Play/Pause, sim time) centred on top,
         // and the side bar (the console and the panels of the plugins) on the right.
         QHBoxLayout* simulationLayout = nullptr;  // 3D view (or placeholder) | side bar
         QWidget* simulationArea = nullptr;        // the 3D view, under the floating bars

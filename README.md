@@ -54,6 +54,7 @@ fieldsDir: fields       # the directory of the field files, relative to simulati
 deploy:                 # shared with the robot framework, which lays it over its own deploy config
   field: fieldAdultSize # <fieldsDir>/fieldAdultSize.yaml: the field circus builds and the robots play on
 plugins:
+  Statistics: true                   # panel with physics rate, load, camera frame rates
   RoboCup_HSL_GameController: true   # plugins/<name>: true runs it in the simulation
 ```
 `deploy` may hold any other key of the framework: circus reads only `field`.
