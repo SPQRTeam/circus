@@ -121,6 +121,7 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     QLabel* statsLabel = new QLabel(toolBar);
     statsLabel->setObjectName("stats");
     statsLabel->setTextFormat(Qt::RichText);
+    statsLabel->setToolTip("Circus and its robots' containers; RAM and VRAM out of the machine's total");
     tools->addWidget(statsLabel);
     connect(openButton, &QPushButton::clicked, this, &AppWindow::openScene);
     connect(playPauseButton, &QPushButton::clicked, this, [this]() { playing ? pauseSimulation() : playSimulation(); });
@@ -143,7 +144,7 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
     clock->start(100);
 
     // Once a second: physics steps per second against the expected ones (1 / timestep, in real
-    // time), and the load of the machine.
+    // time), and the load of circus with its robots.
     QTimer* statsTimer = new QTimer(this);
     connect(statsTimer, &QTimer::timeout, this,
             [this, statsLabel, monitor = std::make_shared<SystemMonitor>(), wall = QElapsedTimer(), lastSimTime = 0.0]() mutable {
@@ -161,19 +162,22 @@ AppWindow::AppWindow(int& argc, char** argv) : QMainWindow() {
                     const char* color = !playing || rate >= 0.9 * expected ? "#c8cbd0" : rate >= 0.5 * expected ? "#facc15" : "#ef4444";
                     frequency = QString("Freq <span style='color:%1'>%2</span> / %3 Hz").arg(color).arg(rate, 0, 'f', 0).arg(expected, 0, 'f', 0);
                 }
-                const int gpu = monitor->gpuPercent();
-                double ramUsed, ramTotal, vramUsed, vramTotal;
-                monitor->ram(ramUsed, ramTotal);
-                const QString vram
-                    = monitor->vram(vramUsed, vramTotal) ? QString("%1 / %2 GB").arg(vramUsed, 0, 'f', 1).arg(vramTotal, 0, 'f', 1) : "--";
-                statsLabel->setText(QString("%1&nbsp;&nbsp;&nbsp;CPU %2%&nbsp;&nbsp;&nbsp;GPU %3&nbsp;&nbsp;&nbsp;RAM %4 / %5 "
-                                            "GB&nbsp;&nbsp;&nbsp;VRAM %6")
-                                        .arg(frequency)
-                                        .arg(monitor->cpuPercent(), 0, 'f', 0)
-                                        .arg(gpu >= 0 ? QString::number(gpu) + "%" : QString("--"))
-                                        .arg(ramUsed, 0, 'f', 1)
-                                        .arg(ramTotal, 0, 'f', 1)
-                                        .arg(vram));
+                // Load of circus and of the robots' containers
+                std::vector<std::string> containers;
+                for (const std::shared_ptr<Robot>& robot : RobotManager::instance().getRobots())
+                    if (robot->container)
+                        containers.push_back(robot->container->getId());
+                const SystemMonitor::Usage usage = monitor->sample(containers);
+                const bool gpu = usage.gpuPercent >= 0;
+                statsLabel->setText(
+                    QString("%1&nbsp;&nbsp;&nbsp;CPU %2%&nbsp;&nbsp;&nbsp;GPU %3&nbsp;&nbsp;&nbsp;RAM %4 / %5 "
+                            "GB&nbsp;&nbsp;&nbsp;VRAM %6")
+                        .arg(frequency)
+                        .arg(usage.cpuPercent, 0, 'f', 0)
+                        .arg(gpu ? QString::number(usage.gpuPercent) + "%" : QString("--"))
+                        .arg(usage.ramGiB, 0, 'f', 1)
+                        .arg(usage.ramTotalGiB, 0, 'f', 1)
+                        .arg(gpu ? QString("%1 / %2 GB").arg(usage.vramGiB, 0, 'f', 1).arg(usage.vramTotalGiB, 0, 'f', 1) : QString("--")));
                 updateMinimumSize();  // the stats change the width of the tool bar
             });
     statsTimer->start(1000);
