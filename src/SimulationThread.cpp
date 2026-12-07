@@ -111,8 +111,10 @@ void SimulationThread::run() {
                     const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
 
                     RobotManager::instance().sendStateMessages(publishImages);
-                    if (publishImages)
+                    if (publishImages) {
                         Camera::frameRequested = true;  // render the frames for the next control step
+                        Camera::frameRequested.notify_one();
+                    }
                 }
                 RobotManager::instance().receiveCommandMessages();
             }

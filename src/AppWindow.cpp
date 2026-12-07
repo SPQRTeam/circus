@@ -170,6 +170,7 @@ void AppWindow::updateMinimumSize() {
 
 void AppWindow::loadScene(const QString& yaml_file) {
     try {
+        cameraRenderer.reset();  // before the robots it renders
         TeamManager::instance().clear();
 
         if (sim) {
@@ -186,7 +187,6 @@ void AppWindow::loadScene(const QString& yaml_file) {
 
         mujContext = std::make_unique<MujocoContext>(xmlScene);
         viewport = std::make_unique<SimulationViewport>(*mujContext);
-        viewport->setCamerasEnabled(publishImages_);
 
         // The plugins of the new scene, each with its panel in the side bar
         for (QWidget* panel : pluginPanels)
@@ -218,6 +218,8 @@ void AppWindow::loadScene(const QString& yaml_file) {
             sim.get(), &SimulationThread::allRobotsReadySignal, this,
             [this]() {
                 if (sim) {
+                    if (publishImages_ && !cameraRenderer)
+                        cameraRenderer = std::make_unique<CameraRenderer>(*mujContext);
                     std::cout << "Starting simulation!" << std::endl;
                     sim->start();
                 }
@@ -380,6 +382,7 @@ void AppWindow::signalHandler(int signal) {
 AppWindow::~AppWindow() {
     if (sim != nullptr && sim->isRunning())
         sim->stop();
+    cameraRenderer.reset();
     TeamManager::instance().clear();
     cleanupSharedMemory();
 }

@@ -11,8 +11,6 @@
 #include <algorithm>
 #include <cmath>
 
-#include "RobotManager.h"
-#include "sensors/Camera.h"
 
 namespace spqr {
 
@@ -63,15 +61,8 @@ void SimulationViewport::fitField() {
 }
 
 void SimulationViewport::initializeGL() {
-    // The robot cameras render offscreen at their own resolution: make the buffer large enough
-    for (int i = 0; i < model->ncam; ++i) {
-        model->vis.global.offwidth = std::max(model->vis.global.offwidth, model->cam_resolution[2 * i]);
-        model->vis.global.offheight = std::max(model->vis.global.offheight, model->cam_resolution[2 * i + 1]);
-    }
     mjr_defaultContext(context);
     mjr_makeContext(model, context, mjFONTSCALE_100);
-    camerasWidth = model->vis.global.offwidth;
-    camerasHeight = model->vis.global.offheight;
 }
 
 void SimulationViewport::resizeGL(int w, int h) {
@@ -80,8 +71,8 @@ void SimulationViewport::resizeGL(int w, int h) {
     logicalHeight = h;
     width = int(w * frameBufferFactor);
     height = int(h * frameBufferFactor);
-    // The view renders offscreen too (see paintGL): the buffer fits it and the robot cameras
-    mjr_resizeOffscreen(std::max(width, camerasWidth), std::max(height, camerasHeight), context);
+    // The view renders offscreen (see paintGL)
+    mjr_resizeOffscreen(width, height, context);
     fitField();
 }
 
@@ -100,28 +91,12 @@ void SimulationViewport::paintGL() {
     gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, context->offFBO);
     gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, defaultFramebufferObject());
     gl->glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
-    if (camerasEnabled_)
-        renderCameras();  // each camera renders its own scene, the main one is left untouched
     gl->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
 }
 
 void SimulationViewport::tick() {
-    if (isVisible() && window()->windowHandle() && window()->windowHandle()->isExposed()) {
+    if (isVisible() && window()->windowHandle() && window()->windowHandle()->isExposed())
         update();
-    } else if (camerasEnabled_ && isValid() && Camera::frameRequested) {
-        makeCurrent();
-        renderCameras();
-        doneCurrent();
-    }
-}
-
-void SimulationViewport::renderCameras() {
-    if (!Camera::frameRequested.exchange(false))
-        return;
-    for (const auto& robot : RobotManager::instance().getRobots())
-        if (auto* camera = dynamic_cast<Camera*>(robot->getSensors()["camera"]))
-            camera->render();
 }
 
 void SimulationViewport::wheelEvent(QWheelEvent* event) {

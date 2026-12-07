@@ -18,12 +18,12 @@
 namespace spqr {
 
 // A robot camera: one offscreen render gives both the colour frame and the aligned depth frame, in
-// the encodings of the real camera. Rendering needs the GL context, so it runs on the GUI thread
-// (SimulationViewport); the simulation thread only copies the latest frames out.
+// the encodings of the real camera. Rendering needs a GL context, so it runs on the CameraRenderer
+// thread; the simulation thread only copies the latest frames out.
 class Camera : public Sensor {
     public:
-        // Set by the simulation thread when it wants new frames, cleared by the GUI thread once it
-        // rendered them: cameras are not rendered more often than frames are published.
+        // Set (and notified) by the simulation thread when it wants new frames, cleared by the CameraRenderer
+        // when it renders them: cameras are not rendered more often than frames are published.
         static inline std::atomic<bool> frameRequested{true};
 
         /**
@@ -70,23 +70,23 @@ class Camera : public Sensor {
         Camera& operator=(const Camera&) = delete;
 
         /**
-         * @brief Renders the camera view offscreen and stores the colour and depth frames. Must run on
-         * the GUI thread with the GL context current; the offscreen buffer must be at least as large
-         * as the camera resolution (see SimulationViewport::initializeGL).
+         * @brief Renders the camera view offscreen and stores the colour and depth frames.
+         * @param context The render context, current on the calling thread; its offscreen buffer must be at least
+         *        as large as the camera resolution (see CameraRenderer).
          */
-        void render() {
-            mjvOption opt = mujContext->opt;
-            opt.geomgroup[4] = 0;  // robot number labels are for the 3D view only
+        void render(mjrContext& context) {
+            mjvOption opt;
             {
                 std::lock_guard<std::mutex> lock(mujContext->mutex);
+                opt = mujContext->opt;
+                opt.geomgroup[4] = 0;  // robot number labels are for the 3D view only
                 mjv_updateScene(mujContext->model, mujContext->data, &opt, nullptr, &cam, mjCAT_ALL, &scene);
             }
 
             const mjrRect viewport = {0, 0, w, h};
-            mjr_setBuffer(mjFB_OFFSCREEN, &mujContext->ctx);
-            mjr_render(viewport, &scene, &mujContext->ctx);
-            mjr_readPixels(rawRgb.data(), rawDepth.data(), viewport, &mujContext->ctx);
-            mjr_setBuffer(mjFB_WINDOW, &mujContext->ctx);
+            mjr_setBuffer(mjFB_OFFSCREEN, &context);
+            mjr_render(viewport, &scene, &context);
+            mjr_readPixels(rawRgb.data(), rawDepth.data(), viewport, &context);
 
             // MuJoCo znear/zfar are fractions of the model extent
             const float extent = static_cast<float>(mujContext->model->stat.extent);
@@ -164,7 +164,7 @@ class Camera : public Sensor {
         }
 
     protected:
-        void doUpdate() override {}  // frames come from render(), on the GUI thread
+        void doUpdate() override {}  // frames come from render(), on the CameraRenderer thread
 
         msgpack::object doSerialize(msgpack::zone& z) override {
             std::lock_guard<std::mutex> lock(frameMutex);
@@ -211,7 +211,7 @@ class Camera : public Sensor {
         mjvCamera cam{};
         mjvScene scene{};
         int w, h;
-        std::vector<uint8_t> rawRgb;  // render buffers, GUI thread only
+        std::vector<uint8_t> rawRgb;  // render buffers, CameraRenderer thread only
         std::vector<float> rawDepth;
         std::vector<uint8_t> rgb;  // published frames, in their encodings, guarded by frameMutex
         std::vector<uint8_t> depth;

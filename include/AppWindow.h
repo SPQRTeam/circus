@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 
+#include "CameraRenderer.h"
 #include "Constants.h"
 #include "MujocoContext.h"
 #include "Plugin.h"
@@ -60,6 +61,7 @@ class AppWindow : public QMainWindow {
 
         std::unique_ptr<MujocoContext> mujContext;
         std::unique_ptr<SimulationViewport> viewport;
+        std::unique_ptr<CameraRenderer> cameraRenderer;  // from the start of the simulation, unless --no-images
         std::unique_ptr<SimulationThread> sim;
         std::vector<std::unique_ptr<Plugin>> plugins;  // of the scene, enabled in simulation.yaml
         std::vector<QWidget*> pluginPanels;            // their panels in the side bar
