@@ -80,8 +80,10 @@ class Camera : public Sensor {
          */
         void render(mjrContext& context) {
             mjvOption opt;
+            double time;
             {
                 std::lock_guard<std::mutex> lock(mujContext->mutex);
+                time = mujContext->data->time;
                 opt = mujContext->opt;
                 opt.geomgroup[4] = 0;  // robot number labels are for the 3D view only
                 mjv_updateScene(mujContext->model, mujContext->data, &opt, nullptr, &cam, mjCAT_ALL, &scene);
@@ -119,16 +121,17 @@ class Camera : public Sensor {
             std::lock_guard<std::mutex> lock(frameMutex);
             rgb.swap(backRgb);
             depth.swap(backDepth);
+            frameTime = time;
             fresh = true;
         }
 
         /**
-         * @brief Copies the frames to out, the colour frame followed by the depth frame (little endian), if they were
-         * rendered since the last copy.
+         * @brief Copies to out the colour frame, the depth frame (little endian) and the simulation time they show (a
+         * double, in seconds), if they were rendered since the last copy.
          *
-         * Each frame is copied once: published again later, it would be stamped with a time it no longer shows, and
-         * whoever matches it with the head pose of that time would see the world turned by as much as the head
-         * turned meanwhile.
+         * The time is that of the scene the frames were rendered from: they reach the robot a control step or so
+         * later, and stamped with the time of their arrival they would be matched with a head pose that turned
+         * meanwhile. Each frame is copied once.
          * @return Whether it copied them.
          */
         bool copyNewFrames(uint8_t* out) {
@@ -137,6 +140,7 @@ class Camera : public Sensor {
                 return false;
             std::memcpy(out, rgb.data(), rgb.size());
             std::memcpy(out + rgb.size(), depth.data(), depth.size());
+            std::memcpy(out + rgb.size() + depth.size(), &frameTime, sizeof(frameTime));
             fresh = false;
             ++framesPublished_;
             return true;
@@ -149,7 +153,7 @@ class Camera : public Sensor {
 
         /// Size in bytes of what copyNewFrames writes.
         size_t framesBytes() const {
-            return rgbBytes + depthBytes;
+            return rgbBytes + depthBytes + sizeof(frameTime);
         }
 
         /// Shape and encoding of the colour frame.
@@ -226,7 +230,8 @@ class Camera : public Sensor {
         std::vector<uint8_t> backDepth;
         size_t rgbBytes = 0;
         size_t depthBytes = 0;
-        bool fresh = false;  // rendered since the last copyNewFrames, guarded by frameMutex
+        double frameTime = 0.0;  // [s] simulation time the frames show, guarded by frameMutex
+        bool fresh = false;      // rendered since the last copyNewFrames, guarded by frameMutex
         std::atomic<uint64_t> framesPublished_{0};
         mutable std::mutex frameMutex;
 };

@@ -65,7 +65,7 @@ struct BoosterT1StateMeta {
 // kBoosterT1SchemaId above -- state and camera frames now publish on their own
 // segments (state every physics substep, images once per control step; see
 // SimulationThread::run()), so each needs its own schema/meta pair.
-constexpr uint32_t kBoosterT1ImageSchemaId = 0xB0057E72;
+constexpr uint32_t kBoosterT1ImageSchemaId = 0xB0057E75;  // slot: rgb, depth, simulation time (see Camera::copyNewFrames)
 
 // Describes the camera frames that ride in the image segment, in the order
 // sendMessageSHM() writes them. Per-robot by design: another robot type
@@ -224,8 +224,8 @@ class BoosterT1 : public Robot {
                                              mujData_->time};
             state_writer_.write(&state, sizeof(state));
 
-            // Camera frames are rendered on the GUI thread on its own cadence: publish each one once, at the first
-            // control step after it was rendered, so that its stamp is the time it shows (within a control step)
+            // Camera frames are rendered on the CameraRenderer thread: publish each one once, at the first control
+            // step after it was rendered, with the simulation time it shows
             if (publishImages && camera->copyNewFrames(imageBuffer_.data()))
                 image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
         }
