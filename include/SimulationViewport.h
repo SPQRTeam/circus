@@ -17,10 +17,6 @@ class SimulationViewport : public QOpenGLWidget {
     public:
         SimulationViewport(MujocoContext& mujContext);
 
-        void setCamerasEnabled(bool enabled) {
-            camerasEnabled_ = enabled;
-        }
-
     protected:
         void initializeGL() override;
         void resizeGL(int w, int h) override;
@@ -33,14 +29,8 @@ class SimulationViewport : public QOpenGLWidget {
         void keyPressEvent(QKeyEvent* event) override;
 
     private:
-        /**
-         * @brief Called every frame: repaints the view when it is on screen, otherwise renders only
-         * the robot cameras, which the robots need even when the 3D view is hidden.
-         */
+        /// Called every frame: repaints the view when it is on screen (the robot cameras render apart, see CameraRenderer).
         void tick();
-
-        /// Renders every robot camera offscreen, if the simulation asked for new frames. Needs the GL context current.
-        void renderCameras();
 
         /// Computes fieldDistance, the distance of the camera that shows the whole field, and moves the camera
         /// there if the user has not moved it.
@@ -59,8 +49,6 @@ class SimulationViewport : public QOpenGLWidget {
         /// Holds the dragged body at the pose of the perturbation (see MujocoContext::held). Needs dataMutex.
         void applyPerturbation();
 
-        int camerasWidth = 0, camerasHeight = 0;  // offscreen size the robot cameras need
-        bool camerasEnabled_ = true;
         bool cameraMoved = false;      // by the user: the view is not fitted to the field anymore
         mjtNum fieldDistance = 100.0;  // set by fitField
         QPointF lastMousePosition;
