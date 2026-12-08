@@ -1,26 +1,28 @@
 #pragma once
 #include <mujoco/mujoco.h>
 #include <qboxlayout.h>
-#include <qqmlapplicationengine.h>
 #include <qtmetamacros.h>
 
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
 #include <QObject>
+#include <QPushButton>
 #include <QVBoxLayout>
 #include <QVariantList>
 #include <QVariantMap>
 #include <memory>
 #include <string>
 
+#include "CameraRenderer.h"
 #include "Constants.h"
 #include "MujocoContext.h"
+#include "Plugin.h"
 #include "SimulationThread.h"
 #include "SimulationViewport.h"
-#include "frontend/game_controller_panel_column/GameControllerPanelColumnContainer.h"
-#include "frontend/game_controller_panel_header/GameControllerPanelHeaderContainer.h"
-#include "frontend/tools_panel/ToolsPanel.h"
+#include "frontend/ConsoleWidget.h"
+#include "frontend/Floating.h"
+#include "frontend/SideBar.h"
 
 namespace spqr {
 
@@ -38,29 +40,33 @@ class AppWindow : public QMainWindow {
 
     private:
         void loadScene(const QString& yaml_file);
-        void attachToolsPanel();
-        void placeToolsPanel();
-        bool eventFilter(QObject* watched, QEvent* event) override;
+        /// Sets the smallest size of the window at which the bars and the panels show whole.
+        void updateMinimumSize();
+        /// Shows whether the simulation runs on the play/pause button.
+        void setPlaying(bool playing);
         static void signalHandler(int signal);
 
         static void cleanupSharedMemory();
 
-        QVBoxLayout* mainLayout = nullptr;
-        QHBoxLayout* contentLayout = nullptr;
-        QWidget* viewportContainer = nullptr;
+        // Floating over the 3D view: the tool bar (Open, Play/Pause, sim time) centred on top,
+        // and the side bar (the console and the panels of the plugins) on the right.
+        QHBoxLayout* simulationLayout = nullptr;  // 3D view (or placeholder) | side bar
+        QWidget* simulationArea = nullptr;        // the 3D view, under the floating bars
+        SideBar* sideBar = nullptr;
+        FloatingBar* toolBar = nullptr;
         QLabel* viewportPlaceholder = nullptr;
-
-        GameControllerPanelColumnContainer* gameControllerPanelColumnContainer = nullptr;
-        GameControllerPanelHeaderContainer* gameControllerPanelHeaderContainer = nullptr;
-
-        ToolsPanel* toolsPanel = nullptr;
-        QWidget* toolsPanelSpace = nullptr;  // room kept in the layout for the collapsed tools panel
+        QPushButton* playPauseButton = nullptr;
+        QLabel* simTimeLabel = nullptr;
+        bool playing = false;
 
         std::unique_ptr<MujocoContext> mujContext;
         std::unique_ptr<SimulationViewport> viewport;
+        std::unique_ptr<CameraRenderer> cameraRenderer;  // from the start of the simulation, unless --no-images
         std::unique_ptr<SimulationThread> sim;
+        std::vector<std::unique_ptr<Plugin>> plugins;  // of the scene, enabled in simulation.yaml
+        std::vector<QWidget*> pluginPanels;            // their panels in the side bar
 
-        std::string frameworkConfigPath_ = spqr::frameworkConfigPath;
+        std::string configDir_ = std::string(PROJECT_ROOT) + "/resources/config";  // --config, see README
         std::string pathsConfigPath_ = spqr::pathsConfigPath;
         std::string connectMode_ = "shm";
         bool publishImages_ = true;  // false with --no-images

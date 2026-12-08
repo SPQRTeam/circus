@@ -22,9 +22,8 @@
 #include "ipc/SharedMemoryReader.h"
 #include "ipc/SharedMemoryWriter.h"
 #include "robots/Robot.h"
-#include "sensors/CameraDepth.h"
+#include "sensors/Camera.h"
 #include "sensors/CameraInfo.h"
-#include "sensors/CameraRGB.h"
 #include "sensors/GroundRelativePosition.h"
 #include "sensors/Imu.h"
 #include "sensors/Joint.h"
@@ -66,7 +65,7 @@ struct BoosterT1StateMeta {
 // kBoosterT1SchemaId above -- state and camera frames now publish on their own
 // segments (state every physics substep, images once per control step; see
 // SimulationThread::run()), so each needs its own schema/meta pair.
-constexpr uint32_t kBoosterT1ImageSchemaId = 0xB0057E72;
+constexpr uint32_t kBoosterT1ImageSchemaId = 0xB0057E75;  // slot: rgb, depth, simulation time (see Camera::copyNewFrames)
 
 // Describes the camera frames that ride in the image segment, in the order
 // sendMessageSHM() writes them. Per-robot by design: another robot type
@@ -87,8 +86,7 @@ class BoosterT1 : public Robot {
         Imu* imu = nullptr;
         Joints* joints = nullptr;
         Oracle* oracle = nullptr;
-        CameraRGB* rgbCamera;
-        CameraDepth* depthCamera;
+        Camera* camera = nullptr;  // RGB and aligned depth
         CameraInfo* rgbCameraInfo = nullptr;
 
         BoosterT1(const std::string& name, const std::string& type, uint8_t number, const Eigen::Vector3d& initPosition,
@@ -121,7 +119,9 @@ class BoosterT1 : public Robot {
         void bindMujoco(MujocoContext* mujCtx, std::string connectMode_) override {
             mujData_ = mujCtx->data;
             pose = new Pose(mujCtx->model, mujCtx->data, (name + "_position").c_str(), (name + "_orientation").c_str());
-            headPose = new GroundRelativePosition(mujCtx->model, mujCtx->data, (name + "_head_rgb_cam_site").c_str(),
+            // The head pose is the one booster-motion publishes on the real robot: a fixed point of the
+            // head link H2 (head_pose_site in the model). maximus adds the camera-to-head extrinsics on top of it.
+            headPose = new GroundRelativePosition(mujCtx->model, mujCtx->data, (name + "_head_pose_site").c_str(),
                                                   GroundRelativePosition::TargetType::Site, pose);
             imu = new Imu(mujCtx->model, mujCtx->data, (name + "_linear-acceleration").c_str(), (name + "_angular-velocity").c_str());
             joints = new Joints(mujCtx->model, mujCtx->data, joint_map);
@@ -150,24 +150,18 @@ class BoosterT1 : public Robot {
                                   {JointValue::ANKLE_RIGHT_PITCH, 0},
                                   {JointValue::ANKLE_RIGHT_ROLL, 0}});
 
-            rgbCamera = new CameraRGB(mujCtx, (name + "_rgb_cam").c_str());
-            // Use RGB viewpoint for simulated depth to provide aligned depth-to-color.
-            // This avoids parallax between rgb_cam and depth_cam when unprojecting RGB detections.
-            depthCamera = new CameraDepth(mujCtx, (name + "_rgb_cam").c_str());
+            // As the RealSense D455 of the real T1: rgb8 colour and depth in millimetres, aligned to it
+            camera = new Camera(mujCtx, name + "_rgb_cam", "rgb8", "16UC1");
             rgbCameraInfo = new CameraInfo(mujCtx->model, (name + "_rgb_cam").c_str());
             // Create Oracle with the pose and all robots
             oracle = new Oracle(mujCtx->model, mujCtx->data, name, pose);
 
             if (connectMode_ == "shm") {
-                const uint32_t width = static_cast<uint32_t>(rgbCamera->getWidth());
-                const uint32_t height = static_cast<uint32_t>(rgbCamera->getHeight());
-                const size_t rgbBytes = static_cast<size_t>(width) * height * 3;
-                const size_t depthBytes = static_cast<size_t>(width) * height * 2;
-                imageBuffer_.resize(rgbBytes + depthBytes);
+                imageBuffer_.resize(camera->framesBytes());
 
                 // Configuration of shm channels
                 image_writer_.configure(image_shm_path, imageBuffer_.size(),
-                                        BoosterT1ImageMeta{kBoosterT1ImageSchemaId, ImageMeta{width, height, 3}, ImageMeta{width, height, 2}});
+                                        BoosterT1ImageMeta{kBoosterT1ImageSchemaId, camera->rgbMeta(), camera->depthMeta()});
                 state_writer_.configure(send_shm_path, sizeof(BoosterT1SharedState), BoosterT1StateMeta{});
                 command_reader_.configure(receive_shm_path);
             }
@@ -230,17 +224,10 @@ class BoosterT1 : public Robot {
                                              mujData_->time};
             state_writer_.write(&state, sizeof(state));
 
-            // Camera frames don't change between physics substeps -- rendering
-            // happens on the GUI thread on its own cadence -- so only copy and
-            // publish them once per control step, not on every substep.
-            if (!publishImages) {
-                return;
-            }
-            const auto& rgbFrame = rgbCamera->getImage();
-            const auto& depthFrame = depthCamera->getDepth16UC1();
-            std::memcpy(imageBuffer_.data(), rgbFrame.data(), rgbFrame.size());
-            std::memcpy(imageBuffer_.data() + rgbFrame.size(), depthFrame.data(), depthFrame.size());
-            image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
+            // Camera frames are rendered on the CameraRenderer thread: publish each one once, at the first control
+            // step after it was rendered, with the simulation time it shows
+            if (publishImages && camera->copyNewFrames(imageBuffer_.data()))
+                image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
         }
 
         std::map<std::string, Sensor*> getSensors() override {
@@ -249,8 +236,7 @@ class BoosterT1 : public Robot {
             sensors["head_pose"] = headPose;
             sensors["imu"] = imu;
             sensors["joints"] = joints;
-            sensors["rgb_camera"] = rgbCamera;
-            sensors["depth_camera"] = depthCamera;
+            sensors["camera"] = camera;
             sensors["camera_info"] = rgbCameraInfo;
             return sensors;
         }
@@ -266,8 +252,7 @@ class BoosterT1 : public Robot {
             imu->update();
             joints->update();
             oracle->update();
-            rgbCamera->update();
-            depthCamera->update();
+            camera->update();
             rgbCameraInfo->update();
         }
 

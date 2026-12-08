@@ -1,18 +1,13 @@
 #pragma once
 
+#include <QColor>
 #include <array>
 #include <pugixml.hpp>
 #include <string>
-#include <vector>
 
 namespace spqr {
 
 struct FieldConfig;
-
-struct LineSegment {
-        float x1, y1, z1;  // Start point
-        float x2, y2, z2;  // End point
-};
 
 class FieldGenerator {
     public:
@@ -33,10 +28,30 @@ class FieldGenerator {
         static void appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const FieldConfig& fieldConfig, const std::string& meshDir);
 
     private:
+        static constexpr float kBorder = 1.0f;  // [m] grass around the lines: the scene ends there
+        // [m/s^2] rolling deceleration of the real ball, measured by the team (frictionDecel in maximus' ball_model.yaml)
+        static constexpr float kRollingDecel = 0.26f;
+
         /**
-         * Add field assets (textures, materials, goal meshes) to the asset node
+         * Add field assets (grass and paint materials) to the asset node
          */
         static void addFieldAssets(pugi::xml_node& assetNode, const FieldConfig& fieldConfig, const std::string& meshDir);
+
+        /**
+         * Generates a tileable image of fine grain (fractal value noise) around a color and saves it
+         * as a PNG in the temporary directory, unless an image with the same recipe is already there.
+         * @param name Name of the image (e.g. "grass")
+         * @param color Mean color of the image
+         * @param contrast Largest change of brightness given by the grain (0.1 = 10%)
+         * @return Path of the image
+         * @throws std::runtime_error if the image cannot be written
+         */
+        static std::string grainTexture(const std::string& name, const QColor& color, float contrast);
+
+        /**
+         * Add the lines and marks of the field as flat rectangles with the paint material
+         */
+        static void addLines(pugi::xml_node& worldbodyNode, const FieldConfig& field);
 
         /**
          * Add field geometries (ground, lines, goals) to the worldbody node
@@ -44,46 +59,15 @@ class FieldGenerator {
         static void addFieldGeometries(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig);
 
         /**
-         * Add the ground plane geom
-         */
-        static void addGroundPlane(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig);
-
-        /**
-         * Calculate all line segments that make up the field lines based on field configuration
-         * This includes: boundary lines, halfway line, center circle, goal areas, penalty areas
-         */
-        static std::vector<LineSegment> calculateFieldLines(const FieldConfig& fieldConfig);
-
-        /**
-         * Add field lines as individual box/capsule geoms
-         * Lines are generated procedurally based on field dimensions
-         */
-        static void addFieldLines(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig);
-
-        /**
-         * Add a single line segment as a box or capsule geom
+         * Add a goal behind a goal line: posts and crossbar (colliding), the frame of the net
+         * (colliding), the net (drawn only) and invisible panels that make the net stop the ball.
+         * goalWidth, goalHeight and goalDepth of the field are the free space inside the goal.
          * @param worldbodyNode Parent worldbody node
-         * @param name Geom name
-         * @param segment Line segment definition
-         * @param width Line width
+         * @param field Field configuration with goal dimensions
+         * @param name Name prefix for the goal geoms (e.g. "left_goal")
+         * @param side -1 for the goal at negative x, 1 for the one at positive x
          */
-        static void addLineSegment(pugi::xml_node& worldbodyNode, const std::string& name, const LineSegment& segment, float width);
-
-        /**
-         * Add center circle as a composite geom (multiple segments forming a circle)
-         */
-        static void addCenterCircle(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig);
-
-        /**
-         * Add goal structure at specified position and rotation
-         * @param worldbodyNode Parent worldbody node
-         * @param fieldConfig Field configuration with goal dimensions
-         * @param goalPrefix Name prefix for goal geoms (e.g., "left_goal", "right_goal")
-         * @param xPosition X position of the goal
-         * @param yawRotation Yaw rotation in radians (0 or π)
-         */
-        static void addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig, const std::string& goalPrefix, float xPosition,
-                            float yawRotation);
+        static void addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& field, const std::string& name, float side);
 
         /**
          * Add ball to the scene
