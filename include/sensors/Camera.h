@@ -19,7 +19,7 @@ namespace spqr {
 
 // A robot camera: one offscreen render gives both the colour frame and the aligned depth frame, in
 // the encodings of the real camera. Rendering needs a GL context, so it runs on the CameraRenderer
-// thread; the simulation thread only copies the latest frames out.
+// thread, which then copies them out for the robot.
 class Camera : public Sensor {
     public:
         // Set (and notified) by the simulation thread when it wants new frames, cleared by the CameraRenderer

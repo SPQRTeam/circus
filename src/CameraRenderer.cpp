@@ -45,8 +45,10 @@ void CameraRenderer::run() {
             break;
         Camera::frameRequested = false;
         for (const auto& robot : RobotManager::instance().getRobots())
-            if (auto* camera = dynamic_cast<Camera*>(robot->getSensors()["camera"]))
+            if (auto* camera = dynamic_cast<Camera*>(robot->getSensors()["camera"])) {
                 camera->render(context);
+                robot->publishFrames();
+            }
     }
 
     mjr_freeContext(&context);
