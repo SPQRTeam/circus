@@ -8,6 +8,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <Eigen/Eigen>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <msgpack.hpp>
@@ -72,7 +73,7 @@ class Robot {
 
         virtual void sendMessageSHM() = 0;
         virtual void publishFrames() {}
-        virtual bool receiveMessageSHM() = 0;
+        virtual bool receiveMessageSHM(std::chrono::microseconds timeout) = 0;
 
         // True once this robot's simbridge process has announced itself via shared
         // memory (SimulationThread::waitRobotConnectionsSHM(), the "shm" connect-mode

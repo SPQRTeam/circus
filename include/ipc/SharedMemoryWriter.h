@@ -1,10 +1,12 @@
 #pragma once
 
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -29,15 +31,15 @@ struct ImageMeta {
         char encoding[16] = {};  // ROS encoding: rgb8, nv12, 16UC1, 32FC1
 };
 
-// Lock-free single-writer/multi-reader shared-memory ring buffer for a flat,
-// runtime-sized payload, with an optional trivially-copyable Meta blob written
-// once at configure() time (e.g. image width/height/channels, needed by a
-// reader that doesn't otherwise know the payload's shape).
+// Single-writer/multi-reader shared-memory segment for a flat, runtime-sized
+// payload, with an optional trivially-copyable Meta blob written once at
+// configure() time (e.g. image width/height/channels, needed by a reader that
+// doesn't otherwise know the payload's shape).
 //
 // Shared memory is just shared pages, not a wire protocol: bytes written by
 // one process are already valid to any process that agrees on their meaning,
 // so plain memcpy is sufficient (and fastest) -- no serialization step is
-// needed or performed. Each slot holds exactly slot_bytes of opaque data,
+// needed or performed. The slot holds exactly slot_bytes of opaque data,
 // published under a single seq per write() call.
 template <typename Meta = NoSharedMemoryMeta>
 class SharedMemoryWriter {
@@ -52,11 +54,8 @@ class SharedMemoryWriter {
 
         // slot_bytes: exact size in bytes of the payload every write() call must
         // supply, fixed for the segment's lifetime.
-        void configure(const std::string& path, size_t slot_bytes, Meta meta = {}, int ring_slots = 3) {
-            if (ring_slots <= 0) {
-                throw std::invalid_argument("Invalid shared-memory configuration");
-            }
-            const size_t total_bytes = sizeof(Header) + static_cast<size_t>(ring_slots) * slot_bytes;
+        void configure(const std::string& path, size_t slot_bytes, Meta meta = {}) {
+            const size_t total_bytes = sizeof(Header) + slot_bytes;
 
             close_();
 
@@ -69,6 +68,7 @@ class SharedMemoryWriter {
             if (fd_ < 0) {
                 throw std::runtime_error("Failed to open shared memory file: " + path);
             }
+            fchmod(fd_, 0666);
 
             if (ftruncate(fd_, static_cast<off_t>(total_bytes)) != 0) {
                 close_();
@@ -84,15 +84,13 @@ class SharedMemoryWriter {
             }
 
             header_ = static_cast<Header*>(map_ptr_);
-            if (header_->magic != kMagic || header_->version != kVersion || header_->slot_bytes != slot_bytes
-                || header_->slot_count != static_cast<uint32_t>(ring_slots)) {
+            if (header_->magic != kMagic || header_->version != kVersion || header_->slot_bytes != slot_bytes) {
                 std::memset(header_, 0, sizeof(Header));
-                header_->magic = kMagic;
-                header_->version = kVersion;
+                initSync_();
                 header_->meta = meta;
-                header_->slot_count = static_cast<uint32_t>(ring_slots);
                 header_->slot_bytes = slot_bytes;
-                header_->seq = 0;
+                header_->version = kVersion;
+                header_->magic = kMagic;
             } else {
                 // Segment already initialized with a compatible layout; keep it current.
                 header_->meta = meta;
@@ -104,8 +102,7 @@ class SharedMemoryWriter {
         bool isReady() const {
             return header_ != nullptr;
         }
-
-        // Writes bytes into one slot, published with a single seq bump. bytes must
+        // Writes bytes into the slot, published with a single seq bump. bytes must
         // equal the slot_bytes passed to configure(); a mismatch is dropped rather
         // than writing a partial slot.
         void write(const void* data, size_t bytes) {
@@ -113,31 +110,44 @@ class SharedMemoryWriter {
                 return;
             }
 
-            const uint64_t next_seq = __atomic_load_n(&header_->seq, __ATOMIC_RELAXED) + 1;
-            const uint32_t slot_idx = static_cast<uint32_t>(next_seq % header_->slot_count);
-            uint8_t* slots_base = static_cast<uint8_t*>(map_ptr_) + sizeof(Header);
-            uint8_t* dst = slots_base + static_cast<size_t>(slot_idx) * header_->slot_bytes;
-
-            std::memcpy(dst, data, bytes);
-            __atomic_store_n(&header_->seq, next_seq, __ATOMIC_RELEASE);
+            if (pthread_mutex_lock(&header_->mutex) == EOWNERDEAD) {
+                pthread_mutex_consistent(&header_->mutex);
+            }
+            std::memcpy(static_cast<uint8_t*>(map_ptr_) + sizeof(Header), data, bytes);
+            ++header_->seq;
+            pthread_cond_broadcast(&header_->condition);
+            pthread_mutex_unlock(&header_->mutex);
         }
 
     private:
         struct Header {
                 uint32_t magic = 0;
                 uint32_t version = 0;
+                pthread_mutex_t mutex;
+                pthread_cond_t condition;
                 Meta meta{};
-                uint32_t slot_count = 0;
                 size_t slot_bytes = 0;
                 uint64_t seq = 0;
         };
 
         static constexpr uint32_t kMagic = 0x5348514d;  // SHQM
-        // v3 dropped the compile-time-typed head + trailing-chunk composite layout
-        // (v2) in favor of one flat, runtime-sized slot per write() call. The bump
-        // matters so a stale peer built against the old combined state+images
-        // protocol can't be silently misread as speaking the new one.
-        static constexpr uint32_t kVersion = 3;
+        static constexpr uint32_t kVersion = 4;
+
+        void initSync_() {
+            pthread_mutexattr_t mutex_attr;
+            pthread_mutexattr_init(&mutex_attr);
+            pthread_mutexattr_setpshared(&mutex_attr, PTHREAD_PROCESS_SHARED);
+            pthread_mutexattr_setrobust(&mutex_attr, PTHREAD_MUTEX_ROBUST);
+            pthread_mutex_init(&header_->mutex, &mutex_attr);
+            pthread_mutexattr_destroy(&mutex_attr);
+
+            pthread_condattr_t cond_attr;
+            pthread_condattr_init(&cond_attr);
+            pthread_condattr_setpshared(&cond_attr, PTHREAD_PROCESS_SHARED);
+            pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC);
+            pthread_cond_init(&header_->condition, &cond_attr);
+            pthread_condattr_destroy(&cond_attr);
+        }
 
         void close_() {
             if (map_ptr_) {

@@ -14,6 +14,7 @@
 #include <msgpack/v3/object_fwd_decl.hpp>
 #include <ostream>
 #include <string>
+#include <thread>
 
 #include "MujocoContext.h"
 #include "robots/Robot.h"
@@ -94,8 +95,9 @@ class BoosterK1 : public Robot {
             // Socket-only for now: BoosterK1 doesn't yet have a shared-memory state channel.
         }
 
-        bool receiveMessageSHM() override {
+        bool receiveMessageSHM(std::chrono::microseconds timeout) override {
             // Socket-only for now: BoosterK1 doesn't yet have a shared-memory command channel.
+            std::this_thread::sleep_for(timeout);
             return false;
         }
 

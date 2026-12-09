@@ -258,6 +258,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         RobotManager::instance().waitRobotConnections();
 
         std::cout << "Waiting Robots are Ready..." << std::endl;
+        RobotManager::instance().sendStateMessages();
         RobotManager::instance().receiveCommandMessages();
 
         // Set initial simulation state (playing when scene is loaded)
