@@ -20,8 +20,8 @@ std::string toLower(const std::string& str) {
 }  // namespace
 
 void CommandConsole::configure(const SimulationConfig& config) {
+    fieldLength_ = config.field.length;
     fieldWidth_ = config.field.width;
-    fieldHeight_ = config.field.height;
 }
 
 void CommandConsole::bindMujoco(MujocoContext* mujContext) {
@@ -84,7 +84,7 @@ std::string CommandConsole::handleCommand(std::string command) {
 }
 
 bool CommandConsole::checkFieldBounds(double x, double y) const {
-    return x >= -fieldWidth_ / 2 && x <= fieldWidth_ / 2 && y >= -fieldHeight_ / 2 && y <= fieldHeight_ / 2;
+    return x >= -fieldLength_ / 2 && x <= fieldLength_ / 2 && y >= -fieldWidth_ / 2 && y <= fieldWidth_ / 2;
 }
 
 std::string CommandConsole::handleMoveRobot(const std::string& team, int robotId, double x, double y, double theta) {

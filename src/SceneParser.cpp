@@ -51,13 +51,13 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
 
     YAML::Node fieldConfigRoot = YAML::LoadFile(fieldPath.string());
 
+    scene.simulationConfig.field.length = fieldConfigRoot["length"].as<float>();
     scene.simulationConfig.field.width = fieldConfigRoot["width"].as<float>();
-    scene.simulationConfig.field.height = fieldConfigRoot["height"].as<float>();
     scene.simulationConfig.field.center_radius = fieldConfigRoot["centerRadius"].as<float>();
+    scene.simulationConfig.field.goal_area_length = fieldConfigRoot["goalAreaLength"].as<float>();
     scene.simulationConfig.field.goal_area_width = fieldConfigRoot["goalAreaWidth"].as<float>();
-    scene.simulationConfig.field.goal_area_height = fieldConfigRoot["goalAreaHeight"].as<float>();
+    scene.simulationConfig.field.penalty_area_length = fieldConfigRoot["penaltyAreaLength"].as<float>();
     scene.simulationConfig.field.penalty_area_width = fieldConfigRoot["penaltyAreaWidth"].as<float>();
-    scene.simulationConfig.field.penalty_area_height = fieldConfigRoot["penaltyAreaHeight"].as<float>();
     scene.simulationConfig.field.penalty_mark_distance = fieldConfigRoot["penaltyMarkDistance"].as<float>();
     scene.simulationConfig.field.goal_width = fieldConfigRoot["goalWidth"].as<float>();
     scene.simulationConfig.field.goal_height = fieldConfigRoot["goalHeight"].as<float>();

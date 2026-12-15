@@ -48,7 +48,7 @@ void FieldGenerator::appendFieldToMuJoCo(pugi::xml_node& mujocoNode, const Field
     }
     // The size of the scene is that of the field with its border, not the one MuJoCo computes from
     // its geoms: the depth range scales with it.
-    const float extent = std::hypot(fieldConfig.width / 2.0f + kBorder, fieldConfig.height / 2.0f + kBorder);
+    const float extent = std::hypot(fieldConfig.length / 2.0f + kBorder, fieldConfig.width / 2.0f + kBorder);
     pugi::xml_node statisticNode = mujocoNode.append_child("statistic");
     statisticNode.append_attribute("extent") = extent;
     statisticNode.append_attribute("center") = "0 0 0";
@@ -153,7 +153,7 @@ void FieldGenerator::addFieldGeometries(pugi::xml_node& worldbodyNode, const Fie
     ground.append_attribute("name") = "ground_plane";
     ground.append_attribute("type") = "plane";
     std::ostringstream size;
-    size << (fieldConfig.width / 2.0f + kBorder) << " " << (fieldConfig.height / 2.0f + kBorder) << " 0.1";
+    size << (fieldConfig.length / 2.0f + kBorder) << " " << (fieldConfig.width / 2.0f + kBorder) << " 0.1";
     ground.append_attribute("size") = size.str().c_str();
     ground.append_attribute("pos") = "0 0 0.001";
     ground.append_attribute("material") = "grass_mat";
@@ -173,8 +173,8 @@ void FieldGenerator::addLines(pugi::xml_node& worldbodyNode, const FieldConfig& 
     // touch and goal lines are at the declared size of the field; every piece is longer by half
     // the line width at both ends, so that the corners are closed.
     const float line = field.line_width;
-    const float halfLength = field.width / 2.0f - line / 2.0f;
-    const float halfWidth = field.height / 2.0f - line / 2.0f;
+    const float halfLength = field.length / 2.0f - line / 2.0f;
+    const float halfWidth = field.width / 2.0f - line / 2.0f;
     std::vector<std::array<float, 4>> pieces = {
         {-halfLength, halfWidth, halfLength, halfWidth},
         {-halfLength, -halfWidth, halfLength, -halfWidth},
@@ -185,14 +185,14 @@ void FieldGenerator::addLines(pugi::xml_node& worldbodyNode, const FieldConfig& 
     for (float side : {-1.0f, 1.0f}) {
         // Goal and penalty areas, open on the goal line
         for (auto [depth, span] :
-             {std::pair{field.goal_area_width, field.goal_area_height}, std::pair{field.penalty_area_width, field.penalty_area_height}}) {
+             {std::pair{field.goal_area_length, field.goal_area_width}, std::pair{field.penalty_area_length, field.penalty_area_width}}) {
             const float goalLine = side * halfLength, inner = side * (halfLength - depth);
             pieces.push_back({goalLine, span / 2.0f, inner, span / 2.0f});
             pieces.push_back({goalLine, -span / 2.0f, inner, -span / 2.0f});
             pieces.push_back({inner, -span / 2.0f, inner, span / 2.0f});
         }
         // Penalty mark: a cross three line widths long (pieces are extended by the half widths)
-        const float mark = side * (field.width / 2.0f - field.penalty_mark_distance);
+        const float mark = side * (field.length / 2.0f - field.penalty_mark_distance);
         pieces.push_back({mark - line, 0.0f, mark + line, 0.0f});
         pieces.push_back({mark, -line, mark, line});
     }
@@ -237,7 +237,7 @@ void FieldGenerator::addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& f
     const float frame = post / 2.0f;                                 // radius of the frame of the net
     constexpr float strand = 0.003f;                                 // radius of the strands of the net
     constexpr float mesh = 0.10f;                                    // spacing of the strands
-    const float goalLine = side * (field.width / 2.0f - post);       // axis of the posts
+    const float goalLine = side * (field.length / 2.0f - post);       // axis of the posts
     const float back = goalLine + side * (post + field.goal_depth);  // the net at the back
     const float postY = field.goal_width / 2.0f + post;              // axis of the posts
     const float barZ = field.goal_height + post;                     // axis of the crossbar

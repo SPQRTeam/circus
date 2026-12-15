@@ -212,14 +212,14 @@ void GameControllerBridge::createGameController() {
 
     const FieldConfig& field = config_->field;
     AutorefereeFieldDimensions dimensions{};
-    dimensions.length = field.width;
-    dimensions.width = field.height;
+    dimensions.length = field.length;
+    dimensions.width = field.width;
     dimensions.goalWidth = field.goal_width;
     dimensions.goalHeight = field.goal_height;
-    dimensions.goalAreaLength = field.goal_area_width;
-    dimensions.goalAreaWidth = field.goal_area_height;
-    dimensions.penaltyAreaLength = field.penalty_area_width;
-    dimensions.penaltyAreaWidth = field.penalty_area_height;
+    dimensions.goalAreaLength = field.goal_area_length;
+    dimensions.goalAreaWidth = field.goal_area_width;
+    dimensions.penaltyAreaLength = field.penalty_area_length;
+    dimensions.penaltyAreaWidth = field.penalty_area_width;
     dimensions.penaltyMarkDistance = field.penalty_mark_distance;
     dimensions.centerCircleRadius = field.center_radius;
     dimensions.borderStripWidth = 0.7f;
@@ -535,7 +535,7 @@ void GameControllerBridge::placePenalizedRobots() {
                     continue;
                 }
                 if (returning) {
-                    placeOnTouchline(*robot, -(config_->field.width * 0.5f - config_->field.penalty_mark_distance), placed);
+                    placeOnTouchline(*robot, -(config_->field.length * 0.5f - config_->field.penalty_mark_distance), placed);
                 } else if (removed) {
                     placeOutside(*robot);
                 }
@@ -548,7 +548,7 @@ void GameControllerBridge::placeOutside(const Robot& robot) {
     // The spawn position of the scene is in the world frame. Robots are spawned outside the
     // touchline; a robot spawned inside the field waits one metre beyond the touchline of its
     // team instead (at -y of the team frame: -y for red, +y for blue).
-    const float halfWidth = config_->field.height * 0.5f;
+    const float halfWidth = config_->field.width * 0.5f;
     const float spawnX = static_cast<float>(robot.initPosition.x());
     const float spawnY = static_cast<float>(robot.initPosition.y());
     const float outwards = spawnY != 0.f ? std::copysign(1.f, spawnY) : (robot.colorName == "blue" ? 1.f : -1.f);
@@ -598,9 +598,9 @@ void GameControllerBridge::placeInTeamFrame(const Robot& robot, float x, float y
 
 void GameControllerBridge::placeOnTouchline(const Robot& robot, float teamX, std::vector<std::pair<float, float>>& occupied) {
     const FieldConfig& field = config_->field;
-    const float halfLength = field.width * 0.5f;
+    const float halfLength = field.length * 0.5f;
     // The touchline at -y of the team frame, facing the field.
-    const float teamY = -field.height * 0.5f;
+    const float teamY = -field.width * 0.5f;
     const float teamTheta = static_cast<float>(M_PI_2);
     const float sign = robot.colorName == "blue" ? -1.f : 1.f;
 

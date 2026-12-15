@@ -30,13 +30,13 @@ struct ObstacleSpec {
 };
 
 struct FieldConfig {
-        float width = 14.0f;
-        float height = 9.0f;
+        float length = 14.0f;  // along x, the long side
+        float width = 9.0f;    // along y
         float center_radius = 1.5f;
-        float goal_area_width = 1.0f;
-        float goal_area_height = 4.0f;
-        float penalty_area_width = 3.0f;
-        float penalty_area_height = 6.5f;
+        float goal_area_length = 1.0f;
+        float goal_area_width = 4.0f;
+        float penalty_area_length = 3.0f;
+        float penalty_area_width = 6.5f;
         float penalty_mark_distance = 2.1f;
         float goal_width = 2.6f;
         float goal_height = 1.8f;

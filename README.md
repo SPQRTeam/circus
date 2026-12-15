@@ -79,8 +79,8 @@ teams:
         pose: [-3.0, 0.0, 0.0]  # x, y [m], theta [rad]; the robot stands at its own height
 ```
 
-**\<fieldsDir\>/\<field\>.yaml**: field dimensions [m]: `width`, `height`, `centerRadius`, `goalAreaWidth`,
-`goalAreaHeight`, `penaltyAreaWidth`, `penaltyAreaHeight`, `penaltyMarkDistance`, `goalWidth`,
+**\<fieldsDir\>/\<field\>.yaml**: field dimensions [m]: `length`, `width`, `centerRadius`, `goalAreaLength`,
+`goalAreaWidth`, `penaltyAreaLength`, `penaltyAreaWidth`, `penaltyMarkDistance`, `goalWidth`,
 `goalHeight`, `goalDepth`, `lineWidth`, `ballRadius`.
 
 A robot whose penalty is removed is put back on its own touchline, level with its own penalty mark,

@@ -36,8 +36,8 @@ class CommandConsole {
         std::string handleShootBall(double x, double y, double speed, double direction);
 
         MujocoContext* mujContext_ = nullptr;
+        double fieldLength_ = 0.0;
         double fieldWidth_ = 0.0;
-        double fieldHeight_ = 0.0;
 };
 
 }  // namespace spqr
