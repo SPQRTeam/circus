@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cmath>
 
-
 namespace spqr {
 
 SimulationViewport::SimulationViewport(MujocoContext& mujContext)

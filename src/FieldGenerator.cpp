@@ -237,7 +237,7 @@ void FieldGenerator::addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& f
     const float frame = post / 2.0f;                                 // radius of the frame of the net
     constexpr float strand = 0.003f;                                 // radius of the strands of the net
     constexpr float mesh = 0.10f;                                    // spacing of the strands
-    const float goalLine = side * (field.length / 2.0f - post);       // axis of the posts
+    const float goalLine = side * (field.length / 2.0f - post);      // axis of the posts
     const float back = goalLine + side * (post + field.goal_depth);  // the net at the back
     const float postY = field.goal_width / 2.0f + post;              // axis of the posts
     const float barZ = field.goal_height + post;                     // axis of the crossbar
