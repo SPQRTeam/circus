@@ -17,8 +17,7 @@
 
 #include "MujocoContext.h"
 #include "robots/Robot.h"
-#include "sensors/CameraDepth.h"
-#include "sensors/CameraRGB.h"
+#include "sensors/Camera.h"
 #include "sensors/Imu.h"
 #include "sensors/Joint.h"
 #include "sensors/Pose.h"
@@ -33,8 +32,7 @@ class BoosterK1 : public Robot {
         Pose* pose = nullptr;
         Imu* imu;
         Joints* joints = nullptr;
-        CameraRGB* rgbCamera;
-        CameraDepth* depthCamera;
+        Camera* camera = nullptr;  // RGB and aligned depth
 
         BoosterK1(const std::string& name, const std::string& type, uint8_t number, const Eigen::Vector3d& initPosition,
                   const Eigen::Vector3d& initOrientation, const std::string& colorName, const std::shared_ptr<Team>& team)
@@ -66,8 +64,7 @@ class BoosterK1 : public Robot {
             pose = new Pose(mujCtx->model, mujCtx->data, (name + "_position").c_str(), (name + "_orientation").c_str());
             imu = new Imu(mujCtx->model, mujCtx->data, (name + "_linear-acceleration").c_str(), (name + "_angular-velocity").c_str());
             joints = new Joints(mujCtx->model, mujCtx->data, joint_map);
-            rgbCamera = new CameraRGB(mujCtx, (name + "_rgb_cam").c_str());
-            depthCamera = new CameraDepth(mujCtx, (name + "_depth_cam").c_str());
+            camera = new Camera(mujCtx, name + "_rgb_cam", "rgb8", "16UC1");
         }
 
         void receiveMessageSocket(const std::map<std::string, msgpack::object>& message) override {
@@ -107,8 +104,7 @@ class BoosterK1 : public Robot {
             sensors["pose"] = pose;
             sensors["imu"] = imu;
             sensors["joints"] = joints;
-            sensors["rgb_camera"] = rgbCamera;
-            sensors["depth_camera"] = depthCamera;
+            sensors["camera"] = camera;
             return sensors;
         }
         void applyCommands() override {
@@ -118,8 +114,7 @@ class BoosterK1 : public Robot {
             pose->update();
             imu->update();
             joints->update();
-            rgbCamera->update();
-            depthCamera->update();
+            camera->update();
         }
 
         ~BoosterK1() = default;

@@ -3,6 +3,7 @@
 #include <mujoco/mujoco.h>
 
 #include <Eigen/Eigen>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -10,11 +11,9 @@
 #include <string>
 #include <vector>
 
+#include "sensors/Pose.h"
 #include "sensors/Sensor.h"
 namespace spqr {
-
-// Forward declarations
-class Pose;
 
 // Trivially-copyable snapshot of Oracle's values, for publishing over shared
 // memory. teammatesLocalPositions/opponentsLocalPositions are runtime-varying,
@@ -32,6 +31,7 @@ struct OracleData {
         };
 
         double ballPosition[3] = {};
+        double ballVelocity[3] = {};  // [m/s] in the robot frame on the ground, see globalToLocalPosition
         Entry teammates[kMaxTeammates] = {};
         uint32_t teammateCount = 0;
         Entry opponents[kMaxOpponents] = {};
@@ -75,6 +75,7 @@ class Oracle : public Sensor {
             std::vector<double> ball_pos = {ballPosition(0), ballPosition(1), ballPosition(2)};
             std::map<std::string, msgpack::object> oracle_data;
             oracle_data["ball_position"] = msgpack::object(ball_pos, z);
+            oracle_data["ball_velocity"] = msgpack::object(std::vector<double>{ballVelocity(0), ballVelocity(1), ballVelocity(2)}, z);
 
             // Serialize teammates' positions
             std::map<std::string, msgpack::object> teammates_data;
@@ -115,6 +116,7 @@ class Oracle : public Sensor {
             OracleData data;
             for (int i = 0; i < 3; ++i) {
                 data.ballPosition[i] = ballPosition(i);
+                data.ballVelocity[i] = ballVelocity(i);
             }
 
             for (const auto& [teammateName, localPos] : teammatesLocalPositions) {
@@ -171,22 +173,31 @@ class Oracle : public Sensor {
 
     private:
         /**
-         * @brief Transform a global position to local position relative to a robot's pose
+         * @brief A world position in the robot's frame on the ground, the one the framework uses: origin under the
+         * trunk, x forward, rotated by the trunk's yaw alone, z the height from the ground.
          *
-         * This function can be used to convert any global world coordinates to local
-         * robot-centric coordinates using the transformation matrix.
+         * Not the trunk's own frame: its roll and pitch while walking, about 1 m above the ground, would move
+         * whatever it sees by centimetres (h * sin(angle)), and the framework, which places the robot frame on the
+         * field with x, y and yaw alone, would see the world shake.
          *
-         * @param globalPosition The position in global world frame (x, y, z)
-         * @param robotTransformationMatrix The robot's 4x4 transformation matrix (world-to-robot)
-         * @return The position relative to the robot's local frame
+         * @param globalPosition The position in the world frame (x, y, z).
+         * @param robot The pose of the robot's trunk.
+         * @return The position in the robot's frame on the ground.
          */
-        static Eigen::Vector3d globalToLocalPosition(const Eigen::Vector3d& globalPosition, const Eigen::Matrix4d& robotTransformationMatrix) {
-            // The transformation matrix T converts from local to global: p_global = T * p_local
-            // So to get p_local: p_local = T^(-1) * p_global
-            Eigen::Vector4d globalPosHomogeneous(globalPosition(0), globalPosition(1), globalPosition(2), 1.0);
-            Eigen::Vector4d localPosHomogeneous = robotTransformationMatrix.inverse() * globalPosHomogeneous;
+        static Eigen::Vector3d globalToLocalPosition(const Eigen::Vector3d& globalPosition, const Pose& robot) {
+            Eigen::Vector3d offset = globalPosition - robot.getPosition();
+            offset.z() = globalPosition.z();
+            return globalToLocalVector(offset, robot);
+        }
 
-            return Eigen::Vector3d(localPosHomogeneous(0), localPosHomogeneous(1), localPosHomogeneous(2));
+        /**
+         * @brief A world vector (e.g. a velocity) turned to the axes of the robot's frame on the ground: rotated by
+         * the trunk's yaw alone, z unchanged.
+         */
+        static Eigen::Vector3d globalToLocalVector(const Eigen::Vector3d& globalVector, const Pose& robot) {
+            const Eigen::Matrix3d rotation = robot.getRotationMatrix();
+            const Eigen::Vector2d local = Eigen::Rotation2Dd(-std::atan2(rotation(1, 0), rotation(0, 0))) * globalVector.head<2>();
+            return {local.x(), local.y(), globalVector.z()};
         }
 
         void discoverOtherRobotSensors() {
@@ -225,7 +236,9 @@ class Oracle : public Sensor {
 
         void updateBallPosition() {
             Eigen::Vector3d ballPosGlobal = Eigen::Vector3d(Eigen::Map<const Eigen::Vector3d>(mujData->qpos + ballPosAdr));
-            ballPosition = globalToLocalPosition(ballPosGlobal, robotPose->getTransformationMatrix());
+            ballPosition = globalToLocalPosition(ballPosGlobal, *robotPose);
+            // The free joint's linear velocity is in the world frame: the ball's own motion, turned to the robot's axes
+            ballVelocity = globalToLocalVector(Eigen::Map<const Eigen::Vector3d>(mujData->qvel + ballVelAdr), *robotPose);
         }
 
         /**
@@ -243,7 +256,7 @@ class Oracle : public Sensor {
                 Eigen::Vector3d robotGlobalPos = Eigen::Vector3d(Eigen::Map<const Eigen::Vector3d>(mujData->sensordata + sensorAdr));
 
                 // Convert to local frame
-                Eigen::Vector3d robotLocalPos = globalToLocalPosition(robotGlobalPos, robotPose->getTransformationMatrix());
+                Eigen::Vector3d robotLocalPos = globalToLocalPosition(robotGlobalPos, *robotPose);
 
                 teammatesLocalPositions[teammateName] = robotLocalPos;
             }
@@ -258,7 +271,7 @@ class Oracle : public Sensor {
                 Eigen::Vector3d robotGlobalPos = Eigen::Vector3d(Eigen::Map<const Eigen::Vector3d>(mujData->sensordata + sensorAdr));
 
                 // Convert to local frame
-                Eigen::Vector3d robotLocalPos = globalToLocalPosition(robotGlobalPos, robotPose->getTransformationMatrix());
+                Eigen::Vector3d robotLocalPos = globalToLocalPosition(robotGlobalPos, *robotPose);
 
                 opponentsLocalPositions[opponentName] = robotLocalPos;
             }
@@ -279,13 +292,14 @@ class Oracle : public Sensor {
                                                   mujData->geom_xpos[geomId * 3 + 2]);
 
                 // Convert to local frame
-                Eigen::Vector3d goalPostLocalPos = globalToLocalPosition(goalPostGlobalPos, robotPose->getTransformationMatrix());
+                Eigen::Vector3d goalPostLocalPos = globalToLocalPosition(goalPostGlobalPos, *robotPose);
 
                 goalPostsLocalPositions[postName] = goalPostLocalPos;
             }
         }
 
         Eigen::Vector3d ballPosition;
+        Eigen::Vector3d ballVelocity = Eigen::Vector3d::Zero();
         int ballId, ballAdr, ballPosAdr, ballVelAdr;
 
         mjModel* mujModel;

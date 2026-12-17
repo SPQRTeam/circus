@@ -2,7 +2,10 @@
 channels = [
   "https://prefix.dev/conda-forge",
 ]
-platforms = ["osx-arm64", "linux-64"]
+platforms = [
+  "osx-arm64",
+  { name = "linux-64-glibc-2-35", platform = "linux-64", glibc = "2.35" },
+]
 
 [dependencies]
 python = "3.12.*"
@@ -36,9 +39,6 @@ install = { cmd = "cmake --install $PIXI_PROJECT_ROOT/build", depends-on = ["com
 clear = { cmd = "rm -rf $PIXI_PROJECT_ROOT/build" }
 test = { cmd = "python -c 'import circuspy; circuspy.test()'", depends-on = ["install"] }
 circus = { cmd = "$PIXI_PROJECT_ROOT/build/circus", depends-on = ["compile"] }
-
-[system-requirements]
-libc = "2.35"
 
 [activation]
 # LIBCLANG_PATH: make bindgen (GameController build) use pixi's libclang instead of the

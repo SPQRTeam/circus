@@ -1,0 +1,6 @@
+# The Docker image run for every robot, and its volumes (host:container).
+# A host path is either <name>/..., with name taken from the --paths file, or relative to this directory.
+image: my-robot-framework:latest
+volumes:
+  - "<framework>:/app/framework"
+  - ".:/app/framework/config"

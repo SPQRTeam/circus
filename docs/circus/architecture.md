@@ -314,7 +314,7 @@ Currently, Circus supports the following humanoid robots:
 - **Features**: 3-DoF waist (pitch, roll, yaw) and 3-DoF wrists
 - **Joint configuration**: Head (2), arms (7 each), waist (3), legs (6 each); serial ankles, as in `T2_31dof.xml`
 - **Notes**: The upstream model has no camera and no accelerometer. Circus adds both (same names as Booster-T1); the head camera pose is a placeholder until the real mounting is known
-- **Use case**: Adult-size humanoid; can be mixed with Booster-T1 in the same scene (see `resources/scenes/1v1_T2.yaml`)
+- **Use case**: Adult-size humanoid; can be mixed with Booster-T1 in the same scene
 
 ### Booster-K1
 

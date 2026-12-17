@@ -1,0 +1,13 @@
+teams:
+  red:                          # red defends the -x goal
+    number: 1                   # GameController team number
+    players:
+      - type: Booster-T1
+        number: 1               # jersey number
+        pose: [-3.0, 0.0, 0.0]
+  blue:                         # blue defends the +x goal
+    number: 2
+    players:
+      - type: Booster-T1
+        number: 1
+        pose: [3.0, 0.0, 3.1416]

@@ -25,7 +25,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(QT_QML_GENERATE_QMLLS_INI ON)  # For QML language server support
 file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/.clangd"
   "CompileFlags:\n  CompilationDatabase: ${CMAKE_CURRENT_BINARY_DIR}\n")
 add_compile_definitions(PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
@@ -46,7 +45,7 @@ option(BUILD_PYTHON_BINDINGS "Build python bindings" ON)
 # ============================= Dependencies ==================================================
 find_package(Eigen3 REQUIRED)
 find_package(OpenGL REQUIRED)
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGLWidgets Quick Charts)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGLWidgets)
 
 # Optional deps (linked only if found)
 find_package(nlohmann_json QUIET)
@@ -141,38 +140,13 @@ else()
   endif()
 endif()
 
-# -------------------- GameController (official C API, built from the external/GameController submodule)
-set(GC_ROOT "${CMAKE_SOURCE_DIR}/../GameController")
-if(APPLE)
-  set(GC_API_LIBRARY "${GC_ROOT}/target/release/libgame_controller_api.dylib")
-else()
-  set(GC_API_LIBRARY "${GC_ROOT}/target/release/libgame_controller_api.so")
-endif()
-
-find_program(CARGO_EXECUTABLE cargo REQUIRED)
-file(GLOB_RECURSE GC_API_SOURCES CONFIGURE_DEPENDS
-  "${GC_ROOT}/game_controller_api/src/*.rs"
-  "${GC_ROOT}/game_controller_core/src/*.rs"
-  "${GC_ROOT}/game_controller_msgs/src/*.rs"
-  "${GC_ROOT}/game_controller_autoreferee/src/*.rs"
-)
-add_custom_command(
-  OUTPUT "${GC_API_LIBRARY}"
-  COMMAND ${CARGO_EXECUTABLE} build --release --package game_controller_api
-  WORKING_DIRECTORY "${GC_ROOT}"
-  DEPENDS ${GC_API_SOURCES}
-  COMMENT "Building GameController C API"
-  VERBATIM
-)
-add_custom_target(game_controller_api_build DEPENDS "${GC_API_LIBRARY}")
-
-add_library(game_controller_api SHARED IMPORTED GLOBAL)
-set_target_properties(game_controller_api PROPERTIES
-  IMPORTED_LOCATION "${GC_API_LIBRARY}"
-  INTERFACE_INCLUDE_DIRECTORIES "${GC_ROOT}/game_controller_api/headers;${GC_ROOT}/game_controller_msgs/headers"
-)
-add_dependencies(game_controller_api game_controller_api_build)
-add_compile_definitions(GC_CONFIG_DIR="${GC_ROOT}/config")
+# -------------------- Plugins (plugins/<name>): their sources are in the library, their
+# dependencies in plugins/<name>/<name>.cmake. Which ones run is chosen in simulation.yaml.
+set(_plugins_dir "${CMAKE_SOURCE_DIR}/plugins")
+file(GLOB _plugin_cmakes CONFIGURE_DEPENDS "${_plugins_dir}/*/*.cmake")
+foreach(_plugin_cmake ${_plugin_cmakes})
+  include(${_plugin_cmake})
+endforeach()
 
 # ======================= CIRCUS LIBRARY ============================================================
 
@@ -181,12 +155,13 @@ set(_src_dir "${CMAKE_SOURCE_DIR}/src")
 set(_include_dir "${CMAKE_SOURCE_DIR}/include")
 
 # Source files
-file(GLOB_RECURSE SOURCES ${_src_dir}/*.cpp)
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS ${_src_dir}/*.cpp ${_plugins_dir}/*.cpp)
 
 # Headers (include them so AUTOMOC sees Q_OBJECT)
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS
   "${_src_dir}/*.[hH]" "${_src_dir}/*.[hH]pp"
   "${_include_dir}/*.[hH]" "${_include_dir}/*.[hH]pp"
+  "${_plugins_dir}/*.[hH]" "${_plugins_dir}/*.[hH]pp"
 )
 
 # Optional Qt UI and resource files (AUTOUIC/AUTORCC will process these)
@@ -221,27 +196,22 @@ set(_EXTRA_LIBS
   Qt6::Core
   Qt6::Widgets
   Qt6::OpenGLWidgets
-  Qt6::Quick
-  Qt6::Charts
   ${_PUGI_TGT}
   CURL::libcurl
   nlohmann_json::nlohmann_json
-  game_controller_api
+  ${CIRCUS_PLUGIN_LIBS}
 )
 
-# Add util library for PTY support on Linux
-if(UNIX AND NOT APPLE)
-  list(APPEND _EXTRA_LIBS util)
-endif()
 
 # --- Build core library (ensure AUTOMOC is on for the target)
-add_library(${LIBRARY} STATIC ${SOURCES} ${QML_RESOURCES})
+add_library(${LIBRARY} STATIC ${SOURCES})
 target_sources(${LIBRARY} PRIVATE ${HEADERS} ${ALL_UIS} ${ALL_QRCS}) # Just used for IDE discovering headers
 
 set_target_properties(${LIBRARY} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
 target_include_directories(${LIBRARY}
   PUBLIC
   $<BUILD_INTERFACE:${_include_dir}>
+  $<BUILD_INTERFACE:${_plugins_dir}>
 )
 target_link_libraries(${LIBRARY} PUBLIC ${_EXTRA_LIBS})
 
