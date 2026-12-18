@@ -71,7 +71,7 @@ struct BoosterT2StateMeta {
 constexpr uint32_t kBoosterT2ImageSchemaId = 0xB0057E76;  // slot: rgb, depth, simulation time (see Camera::copyNewFrames)
 
 // Describes the camera frames that ride in the image segment, in the order
-// sendMessageSHM() writes them. Per-robot by design: another robot type
+// publishFrames() writes them. Per-robot by design: another robot type
 // declares its own <Robot>ImageMeta with however many streams it actually has
 // (the mechanism is generic; only the payload is robot-specific). If a robot
 // ever needs a stream count that varies at runtime, bound it the way
@@ -237,15 +237,15 @@ class BoosterT2 : public Robot {
             return msg;
         }
 
-        void sendMessageSHM(bool publishImages) override {
+        void sendMessageSHM() override {
             const BoosterT2SharedState state{pose->toSharedState(),   imu->toSharedState(),      joints->toSharedState<kBoosterT2JointCount>(),
                                              oracle->toSharedState(), headPose->toSharedState(), rgbCameraInfo->toSharedState(),
                                              mujData_->time};
             state_writer_.write(&state, sizeof(state));
+        }
 
-            // Camera frames are rendered on the CameraRenderer thread: publish each one once, at the first control
-            // step after it was rendered, with the simulation time it shows
-            if (publishImages && camera->copyNewFrames(imageBuffer_.data()))
+        void publishFrames() override {
+            if (!imageBuffer_.empty() && camera->copyNewFrames(imageBuffer_.data()))
                 image_writer_.write(imageBuffer_.data(), imageBuffer_.size());
         }
 

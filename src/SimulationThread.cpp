@@ -110,7 +110,7 @@ void SimulationThread::run() {
                     // Never publish them if disabled (--no-images).
                     const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
 
-                    RobotManager::instance().sendStateMessages(publishImages);
+                    RobotManager::instance().sendStateMessages();
                     if (publishImages) {
                         Camera::frameRequested = true;  // render the frames for the next control step
                         Camera::frameRequested.notify_one();

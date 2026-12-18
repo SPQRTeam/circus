@@ -90,7 +90,7 @@ class BoosterK1 : public Robot {
             return msg;
         }
 
-        void sendMessageSHM(bool publishImages) override {
+        void sendMessageSHM() override {
             // Socket-only for now: BoosterK1 doesn't yet have a shared-memory state channel.
         }
 
