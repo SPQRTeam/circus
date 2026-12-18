@@ -107,44 +107,19 @@ void RobotManager::sendStateMessagesSocket() {
 }
 
 void RobotManager::receiveCommandMessagesSHM() {
-    int robot_size = robots_.size();
-    int done = 0;
-    std::set<std::string> pendingRobots;
-    for (auto& r : robots_)
-        pendingRobots.insert(r->name);
-
-    auto windowStart = std::chrono::steady_clock::now();
-    while (done < robot_size) {
-        {
+    for (auto& r : getRobots()) {
+        while (!r->receiveMessageSHM(std::chrono::milliseconds(100))) {
+            std::cout << "[receiveCommandMessagesSHM] Timeout, resending state to: " << r->name << std::endl;
             std::unique_lock lock(mutex_);
-            for (auto& r : robots_) {
-                if (!pendingRobots.count(r->name))
-                    continue;
-                if (r->receiveMessageSHM()) {
-                    if (!r->isReady) {
-                        r->isReady = true;
-                        std::cout << "Robot ready: " << r->name << std::endl;
-                        if (areAllRobotsReady() && areAllRobotsReadyCallback_) {
-                            areAllRobotsReadyCallback_();
-                        }
-                    }
-                    pendingRobots.erase(r->name);
-                    ++done;
-                }
-            }
+            r->sendMessageSHM();
         }
-        if (done < robot_size) {
-            if (std::chrono::steady_clock::now() - windowStart > std::chrono::milliseconds(2500)) {
-                std::unique_lock lock(mutex_);
-                for (auto& r : robots_) {
-                    if (!pendingRobots.count(r->name))
-                        continue;
-                    std::cout << "[receiveCommandMessagesSHM] Timeout, resending state to: " << r->name << std::endl;
-                    r->sendMessageSHM();
-                }
-                windowStart = std::chrono::steady_clock::now();
+        std::unique_lock lock(mutex_);
+        if (!r->isReady) {
+            r->isReady = true;
+            std::cout << "Robot ready: " << r->name << std::endl;
+            if (areAllRobotsReady() && areAllRobotsReadyCallback_) {
+                areAllRobotsReadyCallback_();
             }
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
     }
 }

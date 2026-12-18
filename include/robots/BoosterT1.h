@@ -190,9 +190,9 @@ class BoosterT1 : public Robot {
             }
         }
 
-        bool receiveMessageSHM() override {
+        bool receiveMessageSHM(std::chrono::microseconds timeout) override {
             JointTorques<kBoosterT1JointCount> torques;
-            if (!command_reader_.readLatest(&torques, sizeof(torques))) {
+            if (!command_reader_.waitAndRead(&torques, sizeof(torques), timeout)) {
                 return false;
             }
 

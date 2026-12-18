@@ -1,10 +1,13 @@
 #pragma once
 
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -17,9 +20,9 @@ namespace spqr {
 // Reader counterpart to SharedMemoryWriter<Meta> (external/circus/include/ipc/SharedMemoryWriter.h).
 // Used when circus is the *reader* (e.g. commands written by simbridge). Must
 // stay in sync with whatever writes the segment: same Header layout, same
-// magic/version, same ring-buffer/atomic-seq protocol. Mirrors
-// external/simbridge/src/SharedMemoryReader.hpp -- kept as a separate copy on
-// purpose, same duplication discipline used for the image Header struct.
+// magic/version. Mirrors tools/simbridge/src/SharedMemoryReader.hpp -- kept
+// as a separate copy on purpose, same duplication discipline used for the
+// image Header struct.
 template <typename Meta = NoSharedMemoryMeta>
 class SharedMemoryReader {
     public:
@@ -38,64 +41,60 @@ class SharedMemoryReader {
         // Reads the Meta blob written at configure() time on the writer side.
         // Safe to call before any frame has been written (meta is set independently of seq).
         bool getMeta(Meta& out) {
-            if (!ensureMapped_() || !header_ || header_->magic != kMagic || header_->version != kVersion) {
+            if (!isValid_()) {
                 return false;
             }
             out = header_->meta;
             return true;
         }
 
-        // Reads the latest slot into out, which must be exactly bytes long -- a
-        // size mismatch (e.g. a segment written with a different payload) is
-        // rejected rather than partially filled.
-        bool readLatest(void* out, size_t bytes) {
-            if (!ensureMapped_()) {
-                return false;
-            }
-            if (!header_) {
-                return false;
-            }
-            if (header_->magic != kMagic || header_->version != kVersion || header_->slot_count == 0 || header_->slot_bytes != bytes) {
+        // Waits up to timeout for a slot newer than the last one read and copies it
+        // into out, which must be exactly bytes long -- a size mismatch (e.g. a
+        // segment written with a different payload) is rejected rather than
+        // partially filled.
+        bool waitAndRead(void* out, size_t bytes, std::chrono::microseconds timeout) {
+            if (!isValid_() || header_->slot_bytes != bytes) {
                 return false;
             }
 
-            const uint64_t seq_before = __atomic_load_n(&header_->seq, __ATOMIC_ACQUIRE);
-            if (seq_before == 0 || seq_before == last_seq_) {
-                return false;
+            const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>((std::chrono::steady_clock::now() + timeout).time_since_epoch()).count();
+            const timespec deadline{ns / 1000000000, ns % 1000000000};
+
+            int ret = pthread_mutex_lock(&header_->mutex);
+            while (ret == 0 && header_->seq == last_seq_) {
+                ret = pthread_cond_timedwait(&header_->condition, &header_->mutex, &deadline);
             }
-
-            const uint32_t slot_idx = static_cast<uint32_t>(seq_before % header_->slot_count);
-            const uint8_t* slots_base = static_cast<const uint8_t*>(map_ptr_) + sizeof(Header);
-            const uint8_t* src = slots_base + static_cast<size_t>(slot_idx) * header_->slot_bytes;
-
-            std::memcpy(out, src, bytes);
-
-            // Torn-read guard. Nothing stops the writer from lapping us mid-copy;
-            // discard rather than hand back spliced data.
-            // (With slot_count == 1 every read is unprotected and so always rejected.)
-            const uint64_t seq_after = __atomic_load_n(&header_->seq, __ATOMIC_ACQUIRE);
-            if (seq_after - seq_before >= header_->slot_count - 1) {
-                return false;
+            if (ret == EOWNERDEAD) {
+                pthread_mutex_consistent(&header_->mutex);
             }
-
-            last_seq_ = seq_before;
-            return true;
+            const bool fresh = header_->seq != last_seq_;
+            if (fresh) {
+                std::memcpy(out, static_cast<const uint8_t*>(map_ptr_) + sizeof(Header), bytes);
+                last_seq_ = header_->seq;
+            }
+            pthread_mutex_unlock(&header_->mutex);
+            return fresh;
         }
 
     private:
         struct Header {
                 uint32_t magic = 0;
                 uint32_t version = 0;
+                pthread_mutex_t mutex;
+                pthread_cond_t condition;
                 Meta meta{};
-                uint32_t slot_count = 0;
                 size_t slot_bytes = 0;
                 uint64_t seq = 0;
         };
 
         static constexpr uint32_t kMagic = 0x5348514d;  // SHQM
-        // Must match SharedMemoryWriter::kVersion; see the note there on why the
-        // flat-slot layout required a bump rather than a silent format change.
-        static constexpr uint32_t kVersion = 3;
+        // Must match SharedMemoryWriter::kVersion.
+        static constexpr uint32_t kVersion = 4;
+
+        bool isValid_() {
+            return ensureMapped_() && header_->magic == kMagic && header_->version == kVersion
+                && map_bytes_ >= sizeof(Header) + header_->slot_bytes;
+        }
 
         bool ensureMapped_() {
             if (map_ptr_) {
@@ -105,7 +104,7 @@ class SharedMemoryReader {
                 return false;
             }
 
-            fd_ = open(path_.c_str(), O_RDONLY);
+            fd_ = open(path_.c_str(), O_RDWR);
             if (fd_ < 0) {
                 return false;
             }
@@ -117,13 +116,13 @@ class SharedMemoryReader {
             }
 
             map_bytes_ = static_cast<size_t>(st.st_size);
-            map_ptr_ = mmap(nullptr, map_bytes_, PROT_READ, MAP_SHARED, fd_, 0);
+            map_ptr_ = mmap(nullptr, map_bytes_, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, 0);
             if (map_ptr_ == MAP_FAILED) {
                 map_ptr_ = nullptr;
                 close_();
                 return false;
             }
-            header_ = static_cast<const Header*>(map_ptr_);
+            header_ = static_cast<Header*>(map_ptr_);
             return true;
         }
 
@@ -144,7 +143,7 @@ class SharedMemoryReader {
         int fd_ = -1;
         void* map_ptr_ = nullptr;
         size_t map_bytes_ = 0;
-        const Header* header_ = nullptr;
+        Header* header_ = nullptr;
         uint64_t last_seq_ = 0;
 };
 
