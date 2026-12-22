@@ -7,12 +7,10 @@
 
 namespace spqr {
 
-struct SceneSpec;
+struct SimulationConfig;
 
-// Text commands of the sidebar console. Simulator commands (mvr, mvb, shootb) act on MuJoCo
-// directly; referee commands are translated into actions of the official GameController.
-// The commands depend on the scene: mvr is always available (bounded by the field in soccer
-// scenes), mvb and shootb need the ball of a soccer scene, referee commands need a game.
+// Text commands of the side panel console: they act on the simulation directly (move a robot, move
+// or shoot the ball). The referee actions are in the GameController panel.
 class CommandConsole {
     public:
         static CommandConsole& instance() {
@@ -20,7 +18,7 @@ class CommandConsole {
             return console;
         }
 
-        void configure(const SceneSpec& scene, bool game);
+        void configure(const SimulationConfig& config);
         void bindMujoco(MujocoContext* mujContext);
 
         std::map<std::string, std::string> availableCommands() const;
@@ -36,13 +34,11 @@ class CommandConsole {
         std::string handleMoveRobot(const std::string& team, int robotId, double x, double y, double theta);
         std::string handleMoveBall(double x, double y);
         std::string handleShootBall(double x, double y, double speed, double direction);
-        std::string handleReferee(const std::string& command);
 
         MujocoContext* mujContext_ = nullptr;
-        bool soccer_ = false;  // the scene has a field and a ball
-        bool game_ = false;    // the official GameController runs
+        bool soccer_ = true;  // the scene has a field and a ball
+        double fieldLength_ = 0.0;
         double fieldWidth_ = 0.0;
-        double fieldHeight_ = 0.0;
 };
 
 }  // namespace spqr

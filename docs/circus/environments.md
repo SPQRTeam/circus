@@ -1,13 +1,9 @@
 # General environments and object models
 
 A scene with an `environment` key is a general (non-soccer) scene: a floor plus objects, no field,
-no ball and no game. The official GameController (referee, header panel, Game Controller tool) only
-runs in soccer scenes; the sidebar console stays, with `mvr` to move a robot anywhere (no field
-bounds, and no collision check: keep it clear of objects).
-
-The GameController is built from the framework's `external/GameController` submodule (Rust, with
-cargo). CMake enables it when that directory exists; `-DCIRCUS_WITH_GAMECONTROLLER=OFF` turns it off,
-and circus then only loads general scenes.
+no ball and no game. The GameController plugin stays inactive and shows no panel; the side panel
+console keeps only `mvr`, to move a robot anywhere (no field bounds, and no collision check: keep it
+clear of objects).
 
 ```yaml
 environment:

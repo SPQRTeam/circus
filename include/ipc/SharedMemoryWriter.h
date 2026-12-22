@@ -24,7 +24,9 @@ struct NoSharedMemoryMeta {};
 struct ImageMeta {
         uint32_t width = 0;
         uint32_t height = 0;
-        uint32_t channels = 0;
+        uint32_t step = 0;       // bytes per row (of the Y plane for nv12)
+        uint32_t bytes = 0;      // bytes of the whole frame
+        char encoding[16] = {};  // ROS encoding: rgb8, nv12, 16UC1, 32FC1
 };
 
 // Lock-free single-writer/multi-reader shared-memory ring buffer for a flat,

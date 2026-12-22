@@ -46,6 +46,14 @@ class CircusNetwork {
                                   {"com.docker.network.driver.mtu", "1500"},
                                   {"com.docker.network.container_iface_prefix", "circus"}};
 
+            // A circus killed by a signal does not remove its network: remove it here, or the creation fails
+            // with "already exists". Docker refuses if containers still use it, and then creation fails as before.
+            try {
+                curlClient.request(DELETE, remove_network_endpoint(CIRCUS_NETWORK_NAME), DELETE_OK_RESPONSE);
+            } catch (const std::exception&) {
+                // no leftover network
+            }
+
             std::string resp_raw = curlClient.request(POST, create_network_endpoint, CREATE_OK_RESPONSE, &payload);
 
             nlohmann::json resp = nlohmann::json::parse(resp_raw);

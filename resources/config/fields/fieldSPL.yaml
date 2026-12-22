@@ -1,10 +1,10 @@
-width: 9.0                  # x dimension (long side length of the field)
-height: 6.0                 # y dimension (short side length of the field)
+length: 9.0                 # x dimension (long side length of the field)
+width: 6.0                  # y dimension (short side length of the field)
 centerRadius: 0.75         # center circle radius
-goalAreaWidth: 0.6        # goal area width (short side length of the goal area)
-goalAreaHeight: 2.2       # goal area height (long side length of the goal area)
-penaltyAreaWidth: 1.65    # penalty area width (short side length of the penalty area)
-penaltyAreaHeight: 4.0    # penalty area height (long side length of the penalty area)
+goalAreaLength: 0.6       # goal area length (short side length of the goal area)
+goalAreaWidth: 2.2        # goal area width (long side length of the goal area)
+penaltyAreaLength: 1.65   # penalty area length (short side length of the penalty area)
+penaltyAreaWidth: 4.0     # penalty area width (long side length of the penalty area)
 penaltyMarkDistance: 1.3  # distance of penalty mark from goal line
 goalWidth: 1.5             # goal width
 goalHeight: 0.8            # goal height

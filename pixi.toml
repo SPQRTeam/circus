@@ -2,7 +2,10 @@
 channels = [
   "https://prefix.dev/conda-forge",
 ]
-platforms = ["osx-arm64", "linux-64"]
+platforms = [
+  "osx-arm64",
+  { name = "linux-64-glibc-2-35", platform = "linux-64", glibc = "2.35" },
+]
 
 [dependencies]
 python = "3.12.*"
@@ -19,7 +22,8 @@ msgpack-cxx = "==7.0.0"
 libboost-devel = "==1.88.0"
 cmake = ">=3.27,<4"
 rust = "*"
-libclang = "*"
+libclang = "22.1.8.*"  # must match clang-22 (its resource headers, e.g. stddef.h, are used by bindgen)
+clang-22 = "22.1.8.*"
 
 [target.linux-64.dependencies]
 gcc_linux-64 = ">=14.3.0,<15"
@@ -36,8 +40,7 @@ clear = { cmd = "rm -rf $PIXI_PROJECT_ROOT/build" }
 test = { cmd = "python -c 'import circuspy; circuspy.test()'", depends-on = ["install"] }
 circus = { cmd = "$PIXI_PROJECT_ROOT/build/circus", depends-on = ["compile"] }
 
-[system-requirements]
-libc = "2.35"
-
 [activation]
-env = {DYLD_LIBRARY_PATH = "$DYLD_LIBRARY_PATH:$CONDA_PREFIX/lib", LD_LIBRARY_PATH = "$LD_LIBRARY_PATH:$CONDA_PREFIX/lib", PATH = "$CONDA_PREFIX/bin:$PATH"}
+# LIBCLANG_PATH: make bindgen (GameController build) use pixi's libclang instead of the
+# system one, which would otherwise load pixi's incompatible libLLVM via LD_LIBRARY_PATH.
+env = {DYLD_LIBRARY_PATH = "$DYLD_LIBRARY_PATH:$CONDA_PREFIX/lib", LD_LIBRARY_PATH = "$LD_LIBRARY_PATH:$CONDA_PREFIX/lib", PATH = "$CONDA_PREFIX/bin:$PATH", LIBCLANG_PATH = "$CONDA_PREFIX/lib"}

@@ -32,9 +32,10 @@ struct CameraInfoData {
         uint32_t roiDoRectify = 0;
 };
 
-// Intrinsics parameters of MuJoCo camera.
-// Values are derived once from cam_fovy/cam_resolution (ideal pinhole, no distortion,
-// since MuJoCo's OpenGL renderer doesn't model lens distortion) and never change at runtime.
+// Intrinsics parameters of MuJoCo camera, the ones MuJoCo renders with: from focal length and
+// principal point when the camera has a sensor size (focalpixel, principalpixel, sensorsize in
+// the model), otherwise from fovy (square pixels, centred). Ideal pinhole, no distortion, since
+// MuJoCo's OpenGL renderer doesn't model lens distortion.
 class CameraInfo : public Sensor {
     public:
         CameraInfo(mjModel* mujModel, const char* cameraName) {
@@ -45,12 +46,24 @@ class CameraInfo : public Sensor {
             width_ = mujModel->cam_resolution[2 * camId + 0];
             height_ = mujModel->cam_resolution[2 * camId + 1];
 
-            double fovyRad = mujModel->cam_fovy[camId] * M_PI / 180.0;
-
-            fx_ = (height_ / 2.0) / std::tan(fovyRad / 2.0);
-            fy_ = fx_;
-            cx_ = width_ / 2.0;
-            cy_ = height_ / 2.0;
+            const float* sensor = &mujModel->cam_sensorsize[2 * camId];
+            if (sensor[0] > 0 && sensor[1] > 0) {
+                // Lengths on the sensor to pixels. The principal point is an offset from the centre
+                // that MuJoCo renders with x towards the left of the image and y towards its bottom
+                // (checked against the rendered frames): principalpixel = (w/2 - cx, cy - h/2).
+                const float* intrinsic = &mujModel->cam_intrinsic[4 * camId];
+                const double pixelsX = width_ / sensor[0], pixelsY = height_ / sensor[1];
+                fx_ = intrinsic[0] * pixelsX;
+                fy_ = intrinsic[1] * pixelsY;
+                cx_ = width_ / 2.0 - intrinsic[2] * pixelsX;
+                cy_ = height_ / 2.0 + intrinsic[3] * pixelsY;
+            } else {
+                const double fovyRad = mujModel->cam_fovy[camId] * M_PI / 180.0;
+                fx_ = (height_ / 2.0) / std::tan(fovyRad / 2.0);
+                fy_ = fx_;
+                cx_ = width_ / 2.0;
+                cy_ = height_ / 2.0;
+            }
         }
 
         void doUpdate() override {}
