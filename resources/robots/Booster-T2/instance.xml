@@ -1,4 +1,9 @@
 <mujoco>
+    <!--
+        Joint damping and torque (gear) of the arms: fitted on two T2s, colosseum robots/t2/actuators.py _ARM_FIT. Damping of
+        waist pitch and roll and ankle pitch: the firmware applies kd at their motors, the joint feels 2.9, 3.8 and 2.6 times
+        it; booster-motion here applies it once, at the joint: the rest is given for the kd of 1.7215 the policies send.
+    -->
     <worldbody>
         <body name="Trunk" pos="0 0 0.979" childclass="Booster-T2">
             <geom name="num_1" class="Booster-T2_visual" mesh="Booster-T2_num_1" material="Booster-T2_white" pos="0.05 0 0.65" euler="1.57 1.57 0" contype="0" conaffinity="0" />
@@ -58,22 +63,22 @@
             </body>
             <body name="left_shoulder_pitch_link" pos="0.0615 0.11422 0.16458" quat="0.997564 0.0697583 0 0">
                 <inertial pos="0.011491 0.04675 -0.010016" quat="0.137627 0.421939 -0.697137 0.563051" mass="0.827" diaginertia="0.000566316 0.000545021 0.000484663" />
-                <joint name="left_shoulder_pitch_joint" pos="0 0 0" axis="0 1 0" range="-3.01942 1.71042" actuatorfrcrange="-74 74" armature="0.017" />
+                <joint name="left_shoulder_pitch_joint" pos="0 0 0" axis="0 1 0" range="-3.01942 1.71042" actuatorfrcrange="-74 74" armature="0.0176" frictionloss="0.139" damping="2.167" />
                 <geom class="Booster-T2_visual" mesh="Booster-T2_left_shoulder_pitch_link" material="Booster-T2_shell" />
                 <geom class="Booster-T2_collision" mesh="Booster-T2_left_shoulder_pitch_link_collision" />
                 <body name="left_shoulder_roll_link" pos="0 0.04926 -0.0107" quat="0.997564 -0.0697583 0 0">
                     <inertial pos="0.010335 0.072674 7.4e-05" quat="0.561671 0.410443 -0.576946 0.428013" mass="0.8301" diaginertia="0.00121306 0.00116387 0.000631073" />
-                    <joint name="left_shoulder_roll_joint" pos="0 0 0" axis="1 0 0" range="-1.51844 1.51844" actuatorfrcrange="-60 60" armature="0.0137" />
+                    <joint name="left_shoulder_roll_joint" pos="0 0 0" axis="1 0 0" range="-1.51844 1.51844" actuatorfrcrange="-60 60" armature="0.018" frictionloss="0.611" damping="1.782" />
                     <geom class="Booster-T2_visual" mesh="Booster-T2_left_shoulder_roll_link" material="Booster-T2_shell" />
                     <geom class="Booster-T2_collision" mesh="Booster-T2_left_shoulder_roll_link_collision" />
                     <body name="left_elbow_pitch_link" pos="0.00662 0.1084 0">
                         <inertial pos="0.006651 0.089887 0.003695" quat="0.718764 0.681626 0.0891322 -0.104022" mass="0.95" diaginertia="0.0017803 0.00173845 0.000576249" />
-                        <joint name="left_elbow_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.05949 2.05949" actuatorfrcrange="-60 60" armature="0.0137" />
+                        <joint name="left_elbow_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.05949 2.05949" actuatorfrcrange="-60 60" armature="0.0354" frictionloss="0.719" damping="1.254" />
                         <geom class="Booster-T2_visual" mesh="Booster-T2_left_elbow_pitch_link" material="Booster-T2_shell" />
                         <geom class="Booster-T2_collision" mesh="Booster-T2_left_elbow_pitch_link_collision" />
                         <body name="left_elbow_yaw_link" pos="0.0059 0.109 0">
                             <inertial pos="-0.00138 0.061499 0.004207" quat="0.580859 0.813927 0.0111088 -0.00121465" mass="0.51398" diaginertia="0.000702052 0.000683825 0.000326123" />
-                            <joint name="left_elbow_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.10312 0.0" actuatorfrcrange="-60 60" armature="0.0137" />
+                            <joint name="left_elbow_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.10312 0.0" actuatorfrcrange="-60 60" armature="0.032" frictionloss="0.413" damping="1.335" />
                             <geom class="Booster-T2_visual" mesh="Booster-T2_left_elbow_yaw_link" material="Booster-T2_shell" />
                             <geom class="Booster-T2_collision" mesh="Booster-T2_left_elbow_yaw_link_collision" />
                             <body name="left_wrist_pitch_link" pos="-0.00092228 0.094 0">
@@ -102,22 +107,22 @@
             </body>
             <body name="right_shoulder_pitch_link" pos="0.0615 -0.11422 0.16458" quat="0.997564 -0.0697583 0 0">
                 <inertial pos="0.011491 -0.04675 -0.010016" quat="0.421939 0.137627 -0.563051 0.697137" mass="0.827" diaginertia="0.000566316 0.000545021 0.000484663" />
-                <joint name="right_shoulder_pitch_joint" pos="0 0 0" axis="0 1 0" range="-3.01942 1.71042" actuatorfrcrange="-74 74" armature="0.017" />
+                <joint name="right_shoulder_pitch_joint" pos="0 0 0" axis="0 1 0" range="-3.01942 1.71042" actuatorfrcrange="-74 74" armature="0.0176" frictionloss="0.139" damping="2.167" />
                 <geom class="Booster-T2_visual" mesh="Booster-T2_right_shoulder_pitch_link" material="Booster-T2_shell" />
                 <geom class="Booster-T2_collision" mesh="Booster-T2_right_shoulder_pitch_link_collision" />
                 <body name="right_shoulder_roll_link" pos="0 -0.04926 -0.0107" quat="0.997564 0.0697583 0 0">
                     <inertial pos="0.010335 -0.072674 7.4e-05" quat="0.410443 0.561671 -0.428013 0.576946" mass="0.8301" diaginertia="0.00121306 0.00116387 0.000631073" />
-                    <joint name="right_shoulder_roll_joint" pos="0 0 0" axis="1 0 0" range="-1.51844 1.51844" actuatorfrcrange="-60 60" armature="0.0137" />
+                    <joint name="right_shoulder_roll_joint" pos="0 0 0" axis="1 0 0" range="-1.51844 1.51844" actuatorfrcrange="-60 60" armature="0.018" frictionloss="0.611" damping="1.782" />
                     <geom class="Booster-T2_visual" mesh="Booster-T2_right_shoulder_roll_link" material="Booster-T2_shell" />
                     <geom class="Booster-T2_collision" mesh="Booster-T2_right_shoulder_roll_link_collision" />
                     <body name="right_elbow_pitch_link" pos="0.00662 -0.1084 0">
                         <inertial pos="0.006651 -0.089887 0.003695" quat="0.681626 0.718764 0.104022 -0.0891322" mass="0.95" diaginertia="0.0017803 0.00173845 0.000576249" />
-                        <joint name="right_elbow_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.05949 2.05949" actuatorfrcrange="-60 60" armature="0.0137" />
+                        <joint name="right_elbow_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.05949 2.05949" actuatorfrcrange="-60 60" armature="0.0354" frictionloss="0.719" damping="1.254" />
                         <geom class="Booster-T2_visual" mesh="Booster-T2_right_elbow_pitch_link" material="Booster-T2_shell" />
                         <geom class="Booster-T2_collision" mesh="Booster-T2_right_elbow_pitch_link_collision" />
                         <body name="right_elbow_yaw_link" pos="0.0059 -0.109 0">
                             <inertial pos="-0.00138 -0.061499 0.004207" quat="0.813927 0.580859 0.00121465 -0.0111088" mass="0.51398" diaginertia="0.000702052 0.000683825 0.000326123" />
-                            <joint name="right_elbow_yaw_joint" pos="0 0 0" axis="0 0 1" range="0.0 2.10312" actuatorfrcrange="-60 60" armature="0.0137" />
+                            <joint name="right_elbow_yaw_joint" pos="0 0 0" axis="0 0 1" range="0.0 2.10312" actuatorfrcrange="-60 60" armature="0.032" frictionloss="0.413" damping="1.335" />
                             <geom class="Booster-T2_visual" mesh="Booster-T2_right_elbow_yaw_link" material="Booster-T2_shell" />
                             <geom class="Booster-T2_collision" mesh="Booster-T2_right_elbow_yaw_link_collision" />
                             <body name="right_wrist_pitch_link" pos="-0.00092228 -0.094 0">
@@ -146,12 +151,12 @@
             </body>
             <body name="waist_pitch_link" pos="0.0583 0 -0.0745">
                 <inertial pos="-0.000276 0 -0.003164" quat="0.5 0.5 -0.5 0.5" mass="0.1325" diaginertia="2.7e-05 1.9e-05 1.8e-05" />
-                <joint name="waist_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.750492 0.558505" actuatorfrcrange="-138 138" armature="0.039514279799999996" />
+                <joint name="waist_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.750492 0.558505" actuatorfrcrange="-138 138" armature="0.039514279799999996" damping="3.244" />
                 <geom class="Booster-T2_visual" mesh="Booster-T2_waist_pitch_link" material="Booster-T2_joint" />
                 <geom class="Booster-T2_collision" mesh="Booster-T2_waist_pitch_link_collision" />
                 <body name="waist_roll_link" pos="0.0027 0 -0.008">
                     <inertial pos="0.00039 0.000105 -0.06002" quat="0.707453 -0.00426775 -0.00511214 0.706729" mass="1.62248" diaginertia="0.001829 0.00181615 0.000986853" />
-                    <joint name="waist_roll_joint" pos="0 0 0" axis="1 0 0" range="-0.357792 0.357792" actuatorfrcrange="-144 144" armature="0.0524116653" />
+                    <joint name="waist_roll_joint" pos="0 0 0" axis="1 0 0" range="-0.357792 0.357792" actuatorfrcrange="-144 144" armature="0.0524116653" damping="4.864" />
                     <geom class="Booster-T2_visual" mesh="Booster-T2_waist_roll_link" material="Booster-T2_joint" />
                     <geom class="Booster-T2_collision" mesh="Booster-T2_waist_roll_link_collision" />
                     <body name="waist_yaw_link" pos="0 0 -0.0832">
@@ -185,7 +190,7 @@
                                         <geom class="Booster-T2_collision" mesh="Booster-T2_left_calf_pad_collision" />
                                         <body name="left_ankle_pitch_link" pos="0.029576 0 -0.33515">
                                             <inertial pos="-0.000276 0 -0.003164" quat="0.5 0.5 -0.5 0.5" mass="0.1274" diaginertia="2.7e-05 1.9e-05 1.8e-05" />
-                                            <joint name="left_ankle_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.645771823 0.331612558" actuatorfrcrange="-132 132" armature="0.0358941096" />
+                                            <joint name="left_ankle_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.645771823 0.331612558" actuatorfrcrange="-132 132" armature="0.0358941096" damping="2.789" />
                                             <geom class="Booster-T2_visual" mesh="Booster-T2_left_ankle_pitch_link" material="Booster-T2_shell" />
                                             <geom class="Booster-T2_collision" mesh="Booster-T2_left_ankle_pitch_link_collision" />
                                             <body name="left_ankle_roll_link" pos="0 0 -0.008">
@@ -229,7 +234,7 @@
                                         <geom class="Booster-T2_collision" mesh="Booster-T2_right_calf_pad_collision" />
                                         <body name="right_ankle_pitch_link" pos="0.029576 0 -0.33515">
                                             <inertial pos="-0.000276 0 -0.003164" quat="0.5 0.5 -0.5 0.5" mass="0.1274" diaginertia="2.7e-05 1.9e-05 1.8e-05" />
-                                            <joint name="right_ankle_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.645771823 0.331612558" actuatorfrcrange="-132 132" armature="0.0358941096" />
+                                            <joint name="right_ankle_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.645771823 0.331612558" actuatorfrcrange="-132 132" armature="0.0358941096" damping="2.789" />
                                             <geom class="Booster-T2_visual" mesh="Booster-T2_right_ankle_pitch_link" material="Booster-T2_shell" />
                                             <geom class="Booster-T2_collision" mesh="Booster-T2_right_ankle_pitch_link_collision" />
                                             <body name="right_ankle_roll_link" pos="0 0 -0.008">
@@ -255,17 +260,17 @@
     <actuator>
         <motor name="aa_head_yaw_joint" joint="aa_head_yaw_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />
         <motor name="head_pitch_joint" joint="head_pitch_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />
-        <motor name="left_shoulder_pitch_joint" joint="left_shoulder_pitch_joint" ctrlrange="-74.0 74.0" ctrllimited="true" gear="1" />
-        <motor name="left_shoulder_roll_joint" joint="left_shoulder_roll_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="1" />
-        <motor name="left_elbow_pitch_joint" joint="left_elbow_pitch_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="1" />
-        <motor name="left_elbow_yaw_joint" joint="left_elbow_yaw_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="1" />
+        <motor name="left_shoulder_pitch_joint" joint="left_shoulder_pitch_joint" ctrlrange="-74.0 74.0" ctrllimited="true" gear="0.992" />
+        <motor name="left_shoulder_roll_joint" joint="left_shoulder_roll_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="0.872" />
+        <motor name="left_elbow_pitch_joint" joint="left_elbow_pitch_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="0.885" />
+        <motor name="left_elbow_yaw_joint" joint="left_elbow_yaw_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="0.838" />
         <motor name="left_wrist_pitch_joint" joint="left_wrist_pitch_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />
         <motor name="left_wrist_yaw_joint" joint="left_wrist_yaw_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />
         <motor name="left_wrist_roll_joint" joint="left_wrist_roll_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />
-        <motor name="right_shoulder_pitch_joint" joint="right_shoulder_pitch_joint" ctrlrange="-74.0 74.0" ctrllimited="true" gear="1" />
-        <motor name="right_shoulder_roll_joint" joint="right_shoulder_roll_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="1" />
-        <motor name="right_elbow_pitch_joint" joint="right_elbow_pitch_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="1" />
-        <motor name="right_elbow_yaw_joint" joint="right_elbow_yaw_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="1" />
+        <motor name="right_shoulder_pitch_joint" joint="right_shoulder_pitch_joint" ctrlrange="-74.0 74.0" ctrllimited="true" gear="0.992" />
+        <motor name="right_shoulder_roll_joint" joint="right_shoulder_roll_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="0.872" />
+        <motor name="right_elbow_pitch_joint" joint="right_elbow_pitch_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="0.885" />
+        <motor name="right_elbow_yaw_joint" joint="right_elbow_yaw_joint" ctrlrange="-60.0 60.0" ctrllimited="true" gear="0.838" />
         <motor name="right_wrist_pitch_joint" joint="right_wrist_pitch_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />
         <motor name="right_wrist_yaw_joint" joint="right_wrist_yaw_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />
         <motor name="right_wrist_roll_joint" joint="right_wrist_roll_joint" ctrlrange="-22.0 22.0" ctrllimited="true" gear="1" />

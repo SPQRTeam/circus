@@ -9,7 +9,7 @@
             <!--
                 Damping now is default (i.e. 0). To check if it is ok or not
             -->
-            <joint limited="true" armature="0.01" frictionloss="0.0" />
+            <joint limited="true" armature="0.01" frictionloss="0.05" />
             <equality solref="0.001 2" />
 
             <default class="Booster-T2_visual">
