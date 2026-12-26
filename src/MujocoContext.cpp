@@ -66,10 +66,15 @@ MujocoContext::MujocoContext(const std::string& xmlString) {
         throw std::runtime_error(std::string("Failed to compile mujoco specs. ") + mjs_getError(spec.get()));
     }
 
+    // The contacts solved apart for each group of bodies that touch one another (islands), not all in one problem: the
+    // robots are mostly independent, and the solver's time grows faster than the size of a problem
+    model->opt.enableflags |= mjENBL_ISLAND;
+
     data = mj_makeData(model);
 
     mjv_defaultOption(&opt);
-    opt.geomgroup[4] = 1;  // Enable group 4 (robot number labels) for main viewport
+    opt.geomgroup[4] = 1;         // Enable group 4 (robot number labels) for main viewport
+    opt.flags[mjVIS_ISLAND] = 0;  // on by default: it paints the bodies by island, in the robots' cameras too
     mjv_defaultCamera(&cam);
     mjv_makeScene(model, &scene, 10000);
 }

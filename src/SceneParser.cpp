@@ -172,7 +172,9 @@ string SceneParser::buildMuJoCoXml() {
     option.append_attribute("iterations") = "50";
     option.append_attribute("tolerance") = "1e-10";
     option.append_attribute("solver") = "Newton";
-    option.append_attribute("jacobian") = "dense";
+    // MuJoCo's choice: dense below 60 dofs (one robot), sparse above. The same solution, but dense costs as the
+    // cube of the dofs: with ten robots (~300 dofs) a physics step took 2.9 ms in place of 0.35 (M4 Max)
+    option.append_attribute("jacobian") = "auto";
     // Elliptic friction cones, with friction 100 times stiffer than the normal force (impratio): with the
     // defaults, a foot slides at a speed proportional to any sideways force, however far from the friction
     // limit, and a robot standing still with its feet pushed apart (the T2) slowly does the splits
