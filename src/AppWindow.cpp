@@ -264,6 +264,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         setPlaying(true);
 
     } catch (const std::exception& e) {
+        std::cerr << "Error loading scene: " << e.what() << std::endl;
         QMessageBox::critical(this, "Error", QString("Error loading scene: %1").arg(e.what()));
     } catch (...) {
         QMessageBox::critical(this, "Error", "Unknown error loading scene");
