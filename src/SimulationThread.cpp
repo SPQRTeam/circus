@@ -127,7 +127,10 @@ void SimulationThread::run() {
             next_step_time += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kTimestepPolicy));
             std::this_thread::sleep_until(next_step_time);
 
-            if (clock::now() >= next_step_time)
+            // A control step that took longer than its time is made up by the next ones, which then do not wait: the
+            // simulation keeps up with the clock on average. Not when it is far behind (slower than real time, or
+            // paused in a debugger): it would then run flat out for as long to catch up.
+            if (clock::now() - next_step_time > std::chrono::milliseconds(200))
                 next_step_time = clock::now();
         } else {
             // When paused, sleep briefly to avoid busy-waiting
