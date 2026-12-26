@@ -39,6 +39,10 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
     if (const YAML::Node cameras = simConfigRoot["cameras"]) {
         if (cameras["depth"])
             scene.simulationConfig.cameraDepth = cameras["depth"].as<bool>();
+        if (cameras["fps"])
+            scene.simulationConfig.cameraFps = cameras["fps"].as<double>();
+        if (!(scene.simulationConfig.cameraFps > 0.0))
+            throw runtime_error(simConfigPath.string() + ": cameras.fps must be above 0");
     }
 
     // deploy.field names the field once, for circus and for the robots

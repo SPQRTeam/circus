@@ -214,6 +214,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
 
         sim = std::make_unique<SimulationThread>(*mujContext, plugins);
         sim->setPublishImages(publishImages_);
+        sim->setCameraFps(simulationConfig.cameraFps);
 
         connect(
             sim.get(), &SimulationThread::allRobotsReadySignal, this,

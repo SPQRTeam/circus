@@ -52,6 +52,7 @@ struct SimulationConfig {
         FieldConfig field;
         std::vector<std::string> plugins;  // enabled in simulation.yaml (plugins.<name>: true)
         bool cameraDepth = true;           // cameras.depth: the robot cameras render depth frames too
+        double cameraFps = 30.0;           // cameras.fps: frames a second of simulation time of each robot camera
 };
 
 struct SceneSpec {

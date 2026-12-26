@@ -27,6 +27,8 @@ class SimulationThread : public QThread {
         void play();
         bool isPaused();
         void setPublishImages(bool enabled);
+        /// Frames a second of simulation time of each robot camera. Before start().
+        void setCameraFps(double fps);
 
     signals:
         void stepCompleted();
@@ -44,6 +46,7 @@ class SimulationThread : public QThread {
 
         static constexpr int kControlDecimation = 10;
         static constexpr double kTimestepPolicy = 0.02;
+        double cameraFps_ = 30.0;
 };
 
 }  // namespace spqr

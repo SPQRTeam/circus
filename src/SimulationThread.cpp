@@ -81,6 +81,7 @@ void SimulationThread::run() {
     //              update_rate (nodo Brain)= 5;
 
     double sim_dt = model_->opt.timestep;
+    int64_t frameTick = -1;  // of the cameras' last frames: the simulation time in frames
 
     using clock = std::chrono::steady_clock;
     auto next_step_time = clock::now();
@@ -104,15 +105,14 @@ void SimulationThread::run() {
 
                     std::memset(data_->xfrc_applied, 0, model_->nbody * 6 * sizeof(mjtNum));
 
-                    // Camera frames only change once per GUI-thread render cycle, so only
-                    // publish them on the last substep of each control step rather than
-                    // re-copying them on every one of the kControlDecimation substeps.
-                    // Never publish them if disabled (--no-images).
-                    const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
-
+                    // Camera frames are asked for and published at any substep, not only at the end of a control step:
+                    // evenly spaced whatever their rate. Each is published once. Never if disabled (--no-images).
+                    const bool publishImages = publishImagesEnabled_;
                     RobotManager::instance().sendStateMessages(publishImages);
-                    if (publishImages) {
-                        Camera::frameRequested = true;  // render the frames for the next control step
+                    const auto tick = static_cast<int64_t>(data_->time * cameraFps_ + 1e-6);  // 1e-6: the time is a sum of steps, a hair off
+                    if (publishImages && tick != frameTick) {
+                        frameTick = tick;
+                        Camera::frameRequested = true;  // render the frames for a later step
                         Camera::frameRequested.notify_one();
                     }
                 }
@@ -160,6 +160,10 @@ bool SimulationThread::isPaused() {
 
 void SimulationThread::setPublishImages(bool enabled) {
     publishImagesEnabled_ = enabled;
+}
+
+void SimulationThread::setCameraFps(double fps) {
+    cameraFps_ = fps;
 }
 
 }  // namespace spqr
