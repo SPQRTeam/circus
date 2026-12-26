@@ -381,6 +381,9 @@ void FieldGenerator::addBall(pugi::xml_node& assetNode, pugi::xml_node& worldbod
     ballGeom.append_attribute("size") = std::to_string(ballRadius).c_str();
     ballGeom.append_attribute("group") = "3";
     ballGeom.append_attribute("condim") = "6";
+    // It meets the ground, the goals and other robots' shapes (contype 1) and the T2's meshes (2), not its soles (4)
+    ballGeom.append_attribute("contype") = "0";
+    ballGeom.append_attribute("conaffinity") = "3";
     // Rolling friction so that the ball slows down like the real one, kRollingDecel: a shell rolling on a plane
     // slows down by 3 * mu * g / (5 * r)
     const float rolling = 5.f * ballRadius * kRollingDecel / (3.f * 9.81f);

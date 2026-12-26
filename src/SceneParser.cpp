@@ -265,7 +265,8 @@ void SceneParser::prefixSubtree(xml_node& root, const string& robotName) {
             string current_attr(attr.name());
             // Not the cleanest solution, but tracking all the changed names would require O(n²). I hope this
             // heuristic is general enough.
-            if (current_attr == "name" || current_attr == "joint" || current_attr == "objname" || current_attr == "site") {
+            if (current_attr == "name" || current_attr == "joint" || current_attr == "objname" || current_attr == "site" || current_attr == "body1"
+                || current_attr == "body2") {
                 string original = attr.value();
                 if (original.rfind(robotName, 0) != 0) {
                     attr.set_value((robotName + "_" + original).c_str());
@@ -420,6 +421,14 @@ void SceneParser::buildRobotInstance(const shared_ptr<Robot>& robotSpec, xml_nod
 
     for (xml_node child : actuatorModel.children()) {
         actuator.append_copy(child);
+    }
+
+    if (xml_node contactModel = mujoco.child("contact")) {  // pairs of its links that never collide
+        prefixSubtree(contactModel, robotSpec->name);
+        xml_node root = actuator.parent();
+        xml_node contact = root.child("contact") ? root.child("contact") : root.append_child("contact");
+        for (xml_node child : contactModel.children())
+            contact.append_copy(child);
     }
 }
 
