@@ -23,6 +23,9 @@ add_custom_command(
   VERBATIM
 )
 add_custom_target(game_controller_api_build DEPENDS "${GC_API_LIBRARY}")
+# cargo generates the C header into game_controller_api/headers (build.rs) when it first builds, but CMake
+# checks that the include directories of the imported target exist already: create it on a fresh checkout.
+file(MAKE_DIRECTORY "${GC_ROOT}/game_controller_api/headers")
 
 add_library(game_controller_api SHARED IMPORTED GLOBAL)
 set_target_properties(game_controller_api PROPERTIES

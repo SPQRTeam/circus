@@ -186,6 +186,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         std::string xmlScene = parser.buildMuJoCoXml();
 
         mujContext = std::make_unique<MujocoContext>(xmlScene);
+        mujContext->cameraDepth = parser.getSceneInfo().simulationConfig.cameraDepth;
         viewport = std::make_unique<SimulationViewport>(*mujContext);
 
         // The plugins of the new scene, each with its panel in the side bar
@@ -213,6 +214,8 @@ void AppWindow::loadScene(const QString& yaml_file) {
 
         sim = std::make_unique<SimulationThread>(*mujContext, plugins);
         sim->setPublishImages(publishImages_);
+        sim->setCameraFps(simulationConfig.cameraFps);
+        sim->setPipelined(connectMode_ == "shm" && simulationConfig.robotsPipelined);  // the socket mode stays in lockstep
 
         connect(
             sim.get(), &SimulationThread::allRobotsReadySignal, this,
@@ -264,6 +267,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         setPlaying(true);
 
     } catch (const std::exception& e) {
+        std::cerr << "Error loading scene: " << e.what() << std::endl;
         QMessageBox::critical(this, "Error", QString("Error loading scene: %1").arg(e.what()));
     } catch (...) {
         QMessageBox::critical(this, "Error", "Unknown error loading scene");

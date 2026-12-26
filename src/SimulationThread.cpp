@@ -81,6 +81,11 @@ void SimulationThread::run() {
     //              update_rate (nodo Brain)= 5;
 
     double sim_dt = model_->opt.timestep;
+    int64_t frameTick = -1;  // of the cameras' last frames: the simulation time in frames
+
+    // Pipelined: the robots have a state they have not answered yet. Not before the first step: AppWindow waited for
+    // their answers to the state they got when they connected.
+    bool answersDue = false;
 
     using clock = std::chrono::steady_clock;
     auto next_step_time = clock::now();
@@ -91,9 +96,9 @@ void SimulationThread::run() {
 
             for (int i = 0; i < kControlDecimation; ++i) {
                 {
-                    // The step and the state it publishes; not the wait for the commands below,
+                    // The step and the state it publishes; not the waits for the robots' torques,
                     // which would stall the GUI for as long as the robots take to answer.
-                    std::lock_guard<std::mutex> lock(dataMutex_);
+                    std::unique_lock<std::mutex> lock(dataMutex_);
                     mj_step1(model_, data_);
                     RobotManager::instance().applyCommands();
                     mj_step2(model_, data_);
@@ -104,19 +109,30 @@ void SimulationThread::run() {
 
                     std::memset(data_->xfrc_applied, 0, model_->nbody * 6 * sizeof(mjtNum));
 
-                    // Camera frames only change once per GUI-thread render cycle, so only
-                    // publish them on the last substep of each control step rather than
-                    // re-copying them on every one of the kControlDecimation substeps.
-                    // Never publish them if disabled (--no-images).
-                    const bool publishImages = publishImagesEnabled_ && (i == kControlDecimation - 1);
+                    // Pipelined: the robots computed their answers to the previous state while this step ran. Each
+                    // gets the next state only once it has answered, so its torques always apply one step later.
+                    if (answersDue) {
+                        lock.unlock();
+                        RobotManager::instance().receiveCommandMessages();
+                        answersDue = false;
+                        lock.lock();
+                    }
 
+                    // Camera frames are asked for and published at any substep, not only at the end of a control step:
+                    // evenly spaced whatever their rate. Each is published once. Never if disabled (--no-images).
+                    const bool publishImages = publishImagesEnabled_;
                     RobotManager::instance().sendStateMessages(publishImages);
-                    if (publishImages) {
-                        Camera::frameRequested = true;  // render the frames for the next control step
+                    const auto tick = static_cast<int64_t>(data_->time * cameraFps_ + 1e-6);  // 1e-6: the time is a sum of steps, a hair off
+                    if (publishImages && tick != frameTick) {
+                        frameTick = tick;
+                        Camera::frameRequested = true;  // render the frames for a later step
                         Camera::frameRequested.notify_one();
                     }
                 }
-                RobotManager::instance().receiveCommandMessages();
+                if (pipelined_)
+                    answersDue = true;  // waited for before the next state
+                else
+                    RobotManager::instance().receiveCommandMessages();  // the torques of the next step answer this state
             }
             // DEBUG: real time spent computing kControlDecimation physics steps, vs. the sim-time budget they represent.
             // double stepsElapsedMs = std::chrono::duration<double, std::milli>(clock::now() - stepsStart).count();
@@ -127,7 +143,10 @@ void SimulationThread::run() {
             next_step_time += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kTimestepPolicy));
             std::this_thread::sleep_until(next_step_time);
 
-            if (clock::now() >= next_step_time)
+            // A control step that took longer than its time is made up by the next ones, which then do not wait: the
+            // simulation keeps up with the clock on average. Not when it is far behind (slower than real time, or
+            // paused in a debugger): it would then run flat out for as long to catch up.
+            if (clock::now() - next_step_time > std::chrono::milliseconds(200))
                 next_step_time = clock::now();
         } else {
             // When paused, sleep briefly to avoid busy-waiting
@@ -157,6 +176,14 @@ bool SimulationThread::isPaused() {
 
 void SimulationThread::setPublishImages(bool enabled) {
     publishImagesEnabled_ = enabled;
+}
+
+void SimulationThread::setCameraFps(double fps) {
+    cameraFps_ = fps;
+}
+
+void SimulationThread::setPipelined(bool pipelined) {
+    pipelined_ = pipelined;
 }
 
 }  // namespace spqr

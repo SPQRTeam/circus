@@ -1,10 +1,15 @@
 #pragma once
 #include <mujoco/mujoco.h>
 
+#include <QOpenGLBuffer>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
 #include <msgpack.hpp>
 #include <mutex>
 #include <stdexcept>
@@ -50,14 +55,11 @@ class Camera : public Sensor {
                 rgb.resize(pixels * 3 / 2);
             else
                 throw std::runtime_error("Unsupported colour encoding for " + cameraName + ": " + rgbEncoding);
-            if (depthEncoding == "16UC1")
-                depth.resize(pixels * sizeof(uint16_t));
-            else if (depthEncoding == "32FC1")
-                depth.resize(pixels * sizeof(float));
-            else
+            if (depthEncoding != "16UC1" && depthEncoding != "32FC1")
                 throw std::runtime_error("Unsupported depth encoding for " + cameraName + ": " + depthEncoding);
-            rawRgb.resize(pixels * 3);
-            rawDepth.resize(pixels);
+            if (mujContext->cameraDepth)
+                depth.resize(pixels * (depthEncoding == "16UC1" ? sizeof(uint16_t) : sizeof(float)));
+            raw.resize(kColourOffset + pixels * (depth.empty() ? 4 : 8));
             mjv_defaultScene(&scene);
             mjv_makeScene(mujContext->model, &scene, 1000);
         }
@@ -69,26 +71,50 @@ class Camera : public Sensor {
         Camera(const Camera&) = delete;
         Camera& operator=(const Camera&) = delete;
 
+        /// Updates the scene with what the camera sees now. Needs the context's mutex.
+        void look() {
+            mjvOption opt = mujContext->opt;
+            opt.geomgroup[4] = 0;  // robot number labels are for the 3D view only
+            mjv_updateScene(mujContext->model, mujContext->data, &opt, nullptr, &cam, mjCAT_ALL, &scene);
+            sceneTime = mujContext->data->time;
+        }
+
         /**
-         * @brief Renders the camera view offscreen and stores the colour and depth frames.
+         * @brief Renders offscreen what the last look() saw, and starts copying the frames from the GPU without waiting
+         * for them: collect() does, so that the other cameras can be drawn meanwhile.
          * @param context The render context, current on the calling thread; its offscreen buffer must be at least
          *        as large as the camera resolution (see CameraRenderer).
          */
-        void render(mjrContext& context) {
-            mjvOption opt;
-            double time;
-            {
-                std::lock_guard<std::mutex> lock(mujContext->mutex);
-                time = mujContext->data->time;
-                opt = mujContext->opt;
-                opt.geomgroup[4] = 0;  // robot number labels are for the 3D view only
-                mjv_updateScene(mujContext->model, mujContext->data, &opt, nullptr, &cam, mjCAT_ALL, &scene);
-            }
-
+        void draw(mjrContext& context) {
+            dropUnseen();
             const mjrRect viewport = {0, 0, w, h};
             mjr_setBuffer(mjFB_OFFSCREEN, &context);
             mjr_render(viewport, &scene, &context);
-            mjr_readPixels(rawRgb.data(), rawDepth.data(), viewport, &context);
+
+            if (!buffer.isCreated() && buffer.create() && buffer.bind())
+                buffer.allocate(static_cast<int>(raw.size()));
+            if (!buffer.bind())
+                return;  // collect() reports it
+            // With a pack buffer bound the pixels go there, and the pointers are offsets in it (not 0: no frame for MuJoCo).
+            // RGBA and depth 0 far: the GPU's own formats, copied without the CPU.
+            context.readPixelFormat = GL_RGBA;
+            context.readDepthMap = mjDEPTH_ZEROFAR;
+            mjr_readPixels(reinterpret_cast<unsigned char*>(kColourOffset),
+                           depth.empty() ? nullptr : reinterpret_cast<float*>(kColourOffset + static_cast<size_t>(w) * h * 4), viewport, &context);
+            buffer.release();
+            QOpenGLContext::currentContext()->functions()->glFlush();  // the GPU starts now
+        }
+
+        /// Waits for the frames of the last draw() and stores them in their encodings, to be published.
+        void collect() {
+            const bool read = buffer.bind() && buffer.read(0, raw.data(), static_cast<int>(raw.size()));
+            buffer.release();
+            if (!read) {
+                std::cerr << "[Camera] a frame could not be read from the GPU" << std::endl;
+                return;
+            }
+            const uint8_t* rawColour = raw.data() + kColourOffset;
+            const float* rawDepth = reinterpret_cast<const float*>(rawColour + static_cast<size_t>(w) * h * 4);
 
             // MuJoCo znear/zfar are fractions of the model extent
             const float extent = static_cast<float>(mujContext->model->stat.extent);
@@ -99,22 +125,26 @@ class Camera : public Sensor {
             // OpenGL rows go bottom to top: row y of the image is row h - 1 - y of the buffers
             for (int y = 0; y < h; ++y) {
                 const int src = (h - 1 - y) * w;
-                for (int x = 0; x < w; ++x) {
-                    const float metres = znear * zfar / (zfar - rawDepth[src + x] * (zfar - znear));
-                    const size_t i = static_cast<size_t>(y) * w + x;
-                    if (depthEncoding == "32FC1") {
-                        std::memcpy(&depth[i * sizeof(float)], &metres, sizeof(float));
-                    } else {  // millimetres, saturating at ~65 m
-                        const uint16_t millimetres = static_cast<uint16_t>(std::clamp(metres * 1000.f, 0.f, 65535.f));
-                        std::memcpy(&depth[i * sizeof(uint16_t)], &millimetres, sizeof(uint16_t));
+                if (!depth.empty()) {
+                    for (int x = 0; x < w; ++x) {
+                        const float metres = znear * zfar / (zfar - (1.f - rawDepth[src + x]) * (zfar - znear));
+                        const size_t i = static_cast<size_t>(y) * w + x;
+                        if (depthEncoding == "32FC1") {
+                            std::memcpy(&depth[i * sizeof(float)], &metres, sizeof(float));
+                        } else {  // millimetres, saturating at ~65 m
+                            const uint16_t millimetres = static_cast<uint16_t>(std::clamp(metres * 1000.f, 0.f, 65535.f));
+                            std::memcpy(&depth[i * sizeof(uint16_t)], &millimetres, sizeof(uint16_t));
+                        }
                     }
                 }
-                if (rgbEncoding == "rgb8")
-                    std::memcpy(&rgb[static_cast<size_t>(y) * w * 3], &rawRgb[static_cast<size_t>(src) * 3], w * 3);
+                if (rgbEncoding == "rgb8") {
+                    for (int x = 0; x < w; ++x)
+                        std::memcpy(&rgb[(static_cast<size_t>(y) * w + x) * 3], &rawColour[static_cast<size_t>(src + x) * 4], 3);
+                }
             }
             if (rgbEncoding == "nv12")
-                encodeNv12();
-            frameTime = time;
+                encodeNv12(rawColour);
+            frameTime = sceneTime;
             fresh = true;
         }
 
@@ -168,7 +198,7 @@ class Camera : public Sensor {
         }
 
     protected:
-        void doUpdate() override {}  // frames come from render(), on the CameraRenderer thread
+        void doUpdate() override {}  // frames come from collect(), on the CameraRenderer thread
 
         msgpack::object doSerialize(msgpack::zone& z) override {
             std::lock_guard<std::mutex> lock(frameMutex);
@@ -176,36 +206,55 @@ class Camera : public Sensor {
         }
 
     private:
+        static constexpr size_t kColourOffset = 64;  // [bytes] of the colour frame in the buffers
+
+        // Drops the scene's geoms whose bounding sphere is outside the cone around the view: MuJoCo sends the GPU all of
+        // them, most of a frame's time with ten robots. The scenes have no shadows or reflections to miss them.
+        void dropUnseen() {
+            const mjvGLCamera eye = mjv_averageCamera(&scene.camera[0], &scene.camera[1]);
+            const float up = std::max(eye.frustum_top, -eye.frustum_bottom), side = std::abs(eye.frustum_center) + up * w / h;
+            const float cone = std::atan2(std::hypot(up, side), eye.frustum_near);
+            const auto unseen = [&](const mjvGeom& geom) {
+                if (geom.objtype != mjOBJ_GEOM)
+                    return false;
+                const float radius = geom.type == mjGEOM_PLANE ? std::hypot(geom.size[0], geom.size[1]) : mujContext->model->geom_rbound[geom.objid];
+                const float to[3] = {geom.pos[0] - eye.pos[0], geom.pos[1] - eye.pos[1], geom.pos[2] - eye.pos[2]};
+                const float distance = std::hypot(to[0], to[1], to[2]);
+                return radius > 0.f && distance > radius
+                       && std::acos((to[0] * eye.forward[0] + to[1] * eye.forward[1] + to[2] * eye.forward[2]) / distance)
+                              > cone + std::asin(radius / distance);
+            };
+            scene.ngeom = static_cast<int>(std::remove_if(scene.geoms, scene.geoms + scene.ngeom, unseen) - scene.geoms);
+        }
+
         ImageMeta meta(const std::string& encoding, uint32_t step, size_t bytes) const {
             ImageMeta m{static_cast<uint32_t>(w), static_cast<uint32_t>(h), step, static_cast<uint32_t>(bytes)};
             std::strncpy(m.encoding, encoding.c_str(), sizeof(m.encoding) - 1);
             return m;
         }
 
-        // rawRgb (bottom to top) to nv12 in rgb: full resolution Y plane, then interleaved U, V at half
-        // resolution (one pair per 2x2 block), BT.601 limited range like the Booster camera stack.
-        void encodeNv12() {
-            uint8_t* yPlane = rgb.data();
-            uint8_t* uvPlane = yPlane + static_cast<size_t>(w) * h;
-            auto pixel = [&](int x, int y) { return &rawRgb[(static_cast<size_t>(h - 1 - y) * w + x) * 3]; };
-            for (int y = 0; y < h; y += 2) {
-                for (int x = 0; x < w; x += 2) {
-                    int r = 0, g = 0, b = 0;
-                    for (int dy = 0; dy < 2; ++dy)
-                        for (int dx = 0; dx < 2; ++dx) {
-                            const uint8_t* p = pixel(x + dx, y + dy);
-                            yPlane[static_cast<size_t>(y + dy) * w + x + dx]
-                                = static_cast<uint8_t>(16 + ((66 * p[0] + 129 * p[1] + 25 * p[2] + 128) >> 8));
-                            r += p[0];
-                            g += p[1];
-                            b += p[2];
-                        }
-                    r /= 4;
-                    g /= 4;
-                    b /= 4;
-                    uint8_t* uv = &uvPlane[static_cast<size_t>(y / 2) * w + x];
-                    uv[0] = static_cast<uint8_t>(128 + ((-38 * r - 74 * g + 112 * b + 128) >> 8));
-                    uv[1] = static_cast<uint8_t>(128 + ((112 * r - 94 * g - 18 * b + 128) >> 8));
+        // rawColour (bottom to top) to nv12 in rgb: full resolution Y plane, then interleaved U, V at half
+        // resolution (one pair per 2x2 block), BT.601 limited range like the Booster camera stack. Row by row, with the
+        // sizes in local constants, so that the compiler does many pixels at once.
+        void encodeNv12(const uint8_t* rawColour) {
+            const int width = w, height = h;
+            const size_t rawRow = static_cast<size_t>(width) * 4;
+            const auto row = [&](int y) { return rawColour + (height - 1 - y) * rawRow; };
+            for (int y = 0; y < height; ++y) {
+                const uint8_t* __restrict p = row(y);
+                uint8_t* __restrict luma = rgb.data() + static_cast<size_t>(y) * width;
+                for (int x = 0; x < width; ++x)
+                    luma[x] = static_cast<uint8_t>(16 + ((66 * p[4 * x] + 129 * p[4 * x + 1] + 25 * p[4 * x + 2] + 128) >> 8));
+            }
+            for (int y = 0; y < height; y += 2) {
+                const uint8_t* __restrict p = row(y);
+                const uint8_t* __restrict q = row(y + 1);
+                uint8_t* __restrict uv = rgb.data() + static_cast<size_t>(height + y / 2) * width;
+                for (int x = 0; x < width / 2; ++x) {
+                    const auto mean = [&](int c) { return (p[8 * x + c] + p[8 * x + 4 + c] + q[8 * x + c] + q[8 * x + 4 + c]) / 4; };
+                    const int r = mean(0), g = mean(1), b = mean(2);
+                    uv[2 * x] = static_cast<uint8_t>(128 + ((-38 * r - 74 * g + 112 * b + 128) >> 8));
+                    uv[2 * x + 1] = static_cast<uint8_t>(128 + ((112 * r - 94 * g - 18 * b + 128) >> 8));
                 }
             }
         }
@@ -215,9 +264,10 @@ class Camera : public Sensor {
         mjvCamera cam{};
         mjvScene scene{};
         int w, h;
-        std::vector<uint8_t> rawRgb;  // render buffers, CameraRenderer thread only
-        std::vector<float> rawDepth;
-        std::vector<uint8_t> rgb;  // published frames, in their encodings, guarded by frameMutex
+        QOpenGLBuffer buffer{QOpenGLBuffer::PixelPackBuffer};  // the frames on their way from the GPU
+        std::vector<uint8_t> raw;                              // and as read back: RGBA, then depth. CameraRenderer thread only
+        double sceneTime = 0.0;                                // [s] simulation time of the last look()
+        std::vector<uint8_t> rgb;                              // published frames, in their encodings, guarded by frameMutex
         std::vector<uint8_t> depth;
         double frameTime = 0.0;  // [s] simulation time the frames show, guarded by frameMutex
         bool fresh = false;      // rendered since the last copyNewFrames, guarded by frameMutex

@@ -10,7 +10,7 @@ namespace spqr {
 
 /**
  * Renders the robot cameras whenever the simulation asks for frames (Camera::frameRequested), on its own thread
- * with its own OpenGL context, on an offscreen surface.
+ * with its own OpenGL context, on an offscreen surface. A camera's frames are read back while the next one is drawn.
  *
  * Not on the GUI thread: there every repaint of the window waits for the compositor, which lets a window that is
  * not on screen (minimized, covered, on another workspace) draw about once a second, and the cameras with it.

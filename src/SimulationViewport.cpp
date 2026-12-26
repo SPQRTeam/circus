@@ -26,7 +26,7 @@ SimulationViewport::SimulationViewport(MujocoContext& mujContext)
 
     timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &SimulationViewport::tick);
-    timer->start(16);
+    timer->start(33);  // 30 a second: a picture of the view takes the GPU as long as those of all the robots' cameras
     mjv_defaultPerturb(&pert);
 
     // From behind a touchline, looking at the centre; the distance is set by fitField

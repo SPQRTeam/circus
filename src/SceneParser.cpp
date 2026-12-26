@@ -36,6 +36,16 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
         if (plugin.second.as<bool>())
             scene.simulationConfig.plugins.push_back(plugin.first.as<string>());
     scene.simulationConfig.settings = simConfigRoot;
+    if (const YAML::Node cameras = simConfigRoot["cameras"]) {
+        if (cameras["depth"])
+            scene.simulationConfig.cameraDepth = cameras["depth"].as<bool>();
+        if (cameras["fps"])
+            scene.simulationConfig.cameraFps = cameras["fps"].as<double>();
+        if (!(scene.simulationConfig.cameraFps > 0.0))
+            throw runtime_error(simConfigPath.string() + ": cameras.fps must be above 0");
+    }
+    if (simConfigRoot["robots"] && simConfigRoot["robots"]["pipelined"])
+        scene.simulationConfig.robotsPipelined = simConfigRoot["robots"]["pipelined"].as<bool>();
 
     // deploy.field names the field once, for circus and for the robots
     if (!simConfigRoot["deploy"] || !simConfigRoot["deploy"]["field"])
@@ -172,7 +182,9 @@ string SceneParser::buildMuJoCoXml() {
     option.append_attribute("iterations") = "50";
     option.append_attribute("tolerance") = "1e-10";
     option.append_attribute("solver") = "Newton";
-    option.append_attribute("jacobian") = "dense";
+    // MuJoCo's choice: dense below 60 dofs (one robot), sparse above. The same solution, but dense costs as the
+    // cube of the dofs: with ten robots (~300 dofs) a physics step took 2.9 ms in place of 0.35 (M4 Max)
+    option.append_attribute("jacobian") = "auto";
     // Elliptic friction cones, with friction 100 times stiffer than the normal force (impratio): with the
     // defaults, a foot slides at a speed proportional to any sideways force, however far from the friction
     // limit, and a robot standing still with its feet pushed apart (the T2) slowly does the splits
@@ -263,7 +275,8 @@ void SceneParser::prefixSubtree(xml_node& root, const string& robotName) {
             string current_attr(attr.name());
             // Not the cleanest solution, but tracking all the changed names would require O(n²). I hope this
             // heuristic is general enough.
-            if (current_attr == "name" || current_attr == "joint" || current_attr == "objname" || current_attr == "site") {
+            if (current_attr == "name" || current_attr == "joint" || current_attr == "objname" || current_attr == "site" || current_attr == "body1"
+                || current_attr == "body2") {
                 string original = attr.value();
                 if (original.rfind(robotName, 0) != 0) {
                     attr.set_value((robotName + "_" + original).c_str());
@@ -418,6 +431,14 @@ void SceneParser::buildRobotInstance(const shared_ptr<Robot>& robotSpec, xml_nod
 
     for (xml_node child : actuatorModel.children()) {
         actuator.append_copy(child);
+    }
+
+    if (xml_node contactModel = mujoco.child("contact")) {  // pairs of its links that never collide
+        prefixSubtree(contactModel, robotSpec->name);
+        xml_node root = actuator.parent();
+        xml_node contact = root.child("contact") ? root.child("contact") : root.append_child("contact");
+        for (xml_node child : contactModel.children())
+            contact.append_copy(child);
     }
 }
 

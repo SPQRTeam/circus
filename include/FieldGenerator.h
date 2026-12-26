@@ -54,20 +54,21 @@ class FieldGenerator {
         static void addLines(pugi::xml_node& worldbodyNode, const FieldConfig& field);
 
         /**
-         * Add field geometries (ground, lines, goals) to the worldbody node
+         * Add field geometries (ground, lines, goals) to the worldbody node, and the meshes of the nets to the asset node
          */
-        static void addFieldGeometries(pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig);
+        static void addFieldGeometries(pugi::xml_node& assetNode, pugi::xml_node& worldbodyNode, const FieldConfig& fieldConfig);
 
         /**
          * Add a goal behind a goal line: posts and crossbar (colliding), the frame of the net
          * (colliding), the net (drawn only) and invisible panels that make the net stop the ball.
          * goalWidth, goalHeight and goalDepth of the field are the free space inside the goal.
+         * @param assetNode Parent asset node for the mesh of the net
          * @param worldbodyNode Parent worldbody node
          * @param field Field configuration with goal dimensions
          * @param name Name prefix for the goal geoms (e.g. "left_goal")
          * @param side -1 for the goal at negative x, 1 for the one at positive x
          */
-        static void addGoal(pugi::xml_node& worldbodyNode, const FieldConfig& field, const std::string& name, float side);
+        static void addGoal(pugi::xml_node& assetNode, pugi::xml_node& worldbodyNode, const FieldConfig& field, const std::string& name, float side);
 
         /**
          * Add ball to the scene

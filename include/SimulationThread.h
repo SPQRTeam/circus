@@ -27,6 +27,10 @@ class SimulationThread : public QThread {
         void play();
         bool isPaused();
         void setPublishImages(bool enabled);
+        /// The robots compute their torques while the physics runs, and they apply one step later (see run()). Before start().
+        void setPipelined(bool pipelined);
+        /// Frames a second of simulation time of each robot camera. Before start().
+        void setCameraFps(double fps);
 
     signals:
         void stepCompleted();
@@ -41,9 +45,11 @@ class SimulationThread : public QThread {
         std::atomic<bool> running_;
         std::atomic<bool> paused_;
         std::atomic<bool> publishImagesEnabled_{true};
+        bool pipelined_ = false;
 
         static constexpr int kControlDecimation = 10;
         static constexpr double kTimestepPolicy = 0.02;
+        double cameraFps_ = 30.0;
 };
 
 }  // namespace spqr
