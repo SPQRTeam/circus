@@ -3,6 +3,7 @@
 #include <QOpenGLContext>
 #include <algorithm>
 #include <iostream>
+#include <vector>
 
 #include "RobotManager.h"
 #include "sensors/Camera.h"
@@ -44,9 +45,20 @@ void CameraRenderer::run() {
         if (stopping)
             break;
         Camera::frameRequested = false;
+        std::vector<Camera*> cameras;
         for (const auto& robot : RobotManager::instance().getRobots())
             if (auto* camera = dynamic_cast<Camera*>(robot->getSensors()["camera"]))
-                camera->render(context);
+                cameras.push_back(camera);
+        {
+            std::lock_guard<std::mutex> lock(mujoco.mutex);
+            for (Camera* camera : cameras)
+                camera->look();
+        }
+        // All drawn before the first is waited for: the GPU draws while the CPU converts
+        for (Camera* camera : cameras)
+            camera->draw(context);
+        for (Camera* camera : cameras)
+            camera->collect();
     }
 
     mjr_freeContext(&context);

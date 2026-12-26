@@ -100,6 +100,7 @@ MujocoContext& MujocoContext::operator=(MujocoContext&& other) noexcept {
         cam = other.cam;
         opt = other.opt;
         scene = other.scene;
+        cameraDepth = other.cameraDepth;
 
         other.model = nullptr;
         other.data = nullptr;

@@ -56,6 +56,8 @@ deploy:                 # shared with the robot framework, which lays it over it
 plugins:
   Statistics: true                   # panel with physics rate, load, camera frame rates
   RoboCup_HSL_GameController: true   # plugins/<name>: true runs it in the simulation
+cameras:                # optional: the robots' cameras
+  depth: true           # false: no depth frames, for a framework that does not use them
 ```
 `deploy` may hold any other key of the framework: circus reads only `field`.
 

@@ -36,6 +36,10 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
         if (plugin.second.as<bool>())
             scene.simulationConfig.plugins.push_back(plugin.first.as<string>());
     scene.simulationConfig.settings = simConfigRoot;
+    if (const YAML::Node cameras = simConfigRoot["cameras"]) {
+        if (cameras["depth"])
+            scene.simulationConfig.cameraDepth = cameras["depth"].as<bool>();
+    }
 
     // deploy.field names the field once, for circus and for the robots
     if (!simConfigRoot["deploy"] || !simConfigRoot["deploy"]["field"])

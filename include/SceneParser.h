@@ -51,6 +51,7 @@ struct SimulationConfig {
         std::string fieldName;  // deploy.field
         FieldConfig field;
         std::vector<std::string> plugins;  // enabled in simulation.yaml (plugins.<name>: true)
+        bool cameraDepth = true;           // cameras.depth: the robot cameras render depth frames too
 };
 
 struct SceneSpec {

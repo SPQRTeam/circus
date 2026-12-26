@@ -186,6 +186,7 @@ void AppWindow::loadScene(const QString& yaml_file) {
         std::string xmlScene = parser.buildMuJoCoXml();
 
         mujContext = std::make_unique<MujocoContext>(xmlScene);
+        mujContext->cameraDepth = parser.getSceneInfo().simulationConfig.cameraDepth;
         viewport = std::make_unique<SimulationViewport>(*mujContext);
 
         // The plugins of the new scene, each with its panel in the side bar

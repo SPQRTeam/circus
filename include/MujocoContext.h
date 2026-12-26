@@ -19,6 +19,7 @@ struct MujocoContext {
         // Guards data: the simulation thread steps it while the GUI thread reads it (3D view, robot
         // cameras) and moves bodies (mouse, console). Held for short sections only.
         std::mutex mutex;
+        bool cameraDepth = true;  // whether the robot cameras render depth frames (simulation.yaml, cameras.depth); without, they are empty
 
         // A body held by the mouse (-1: none), with the pose its root is held at: its whole subtree
         // stands still, the joints as they were when it was picked, whatever its actuators do.
