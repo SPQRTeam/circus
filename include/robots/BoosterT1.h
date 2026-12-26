@@ -126,14 +126,15 @@ class BoosterT1 : public Robot {
             imu = new Imu(mujCtx->model, mujCtx->data, (name + "_linear-acceleration").c_str(), (name + "_angular-velocity").c_str());
             joints = new Joints(mujCtx->model, mujCtx->data, joint_map);
 
+            // Standing straight with the arms down, as the robots hold them: at zero they are straight out to the sides
             joints->set_position({{JointValue::HEAD_YAW, 0},
                                   {JointValue::HEAD_PITCH, 0},
                                   {JointValue::SHOULDER_LEFT_PITCH, 0},
-                                  {JointValue::SHOULDER_LEFT_ROLL, 0},
+                                  {JointValue::SHOULDER_LEFT_ROLL, -1.3},
                                   {JointValue::ELBOW_LEFT_PITCH, 0},
                                   {JointValue::ELBOW_LEFT_YAW, 0},
                                   {JointValue::SHOULDER_RIGHT_PITCH, 0},
-                                  {JointValue::SHOULDER_RIGHT_ROLL, 0},
+                                  {JointValue::SHOULDER_RIGHT_ROLL, 1.3},
                                   {JointValue::ELBOW_RIGHT_PITCH, 0},
                                   {JointValue::ELBOW_RIGHT_YAW, 0},
                                   {JointValue::WAIST, 0},
