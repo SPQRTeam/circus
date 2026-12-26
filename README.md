@@ -59,6 +59,8 @@ plugins:
 cameras:                # optional: the robots' cameras
   fps: 30               # frames a second of simulation time, of each camera
   depth: true           # false: no depth frames, for a framework that does not use them
+robots:                 # optional, shm mode only
+  pipelined: true       # torques computed while the next physics step runs, applied one step later; false: lockstep
 ```
 `deploy` may hold any other key of the framework: circus reads only `field`.
 

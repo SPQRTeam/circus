@@ -44,6 +44,8 @@ SceneParser::SceneParser(const string& yamlPath, const string& configDir) {
         if (!(scene.simulationConfig.cameraFps > 0.0))
             throw runtime_error(simConfigPath.string() + ": cameras.fps must be above 0");
     }
+    if (simConfigRoot["robots"] && simConfigRoot["robots"]["pipelined"])
+        scene.simulationConfig.robotsPipelined = simConfigRoot["robots"]["pipelined"].as<bool>();
 
     // deploy.field names the field once, for circus and for the robots
     if (!simConfigRoot["deploy"] || !simConfigRoot["deploy"]["field"])
