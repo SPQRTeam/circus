@@ -24,6 +24,7 @@
         <material name="gray" rgba="0.4 0.4 0.4 1"/>
         <material name="transparent" rgba="0.5 0.5 0.5 1"/>
 
+        <!-- The drawn meshes have a quarter of the triangles of the real ones, as every robot camera draws every robot -->
         <mesh name="Booster-T1_Trunk" file="Booster-T1/Trunk.STL" />
         <mesh name="Booster-T1_H1" file="Booster-T1/H1.STL" />
         <mesh name="Booster-T1_H2" file="Booster-T1/H2.STL" />

@@ -12,6 +12,7 @@
             <joint limited="true" armature="0.01" frictionloss="0.05" />
             <equality solref="0.001 2" />
 
+            <!-- Drawn, without contacts: the simplified meshes -->
             <default class="Booster-T2_visual">
                 <geom type="mesh" contype="0" conaffinity="0" group="2" density="0"/>
             </default>
@@ -55,6 +56,8 @@
         <material name="Booster-T2_logo" rgba="0.6 0.6 0.6 1" specular="0.2" shininess="0.5"/>
         <material name="Booster-T2_white" rgba="1 1 1 1"/>
 
+        <!-- Drawn: only the outer skin of the robot's meshes, 88 thousand triangles a robot in place of 992, as every robot
+             camera draws every robot. The contacts are taken by the meshes below, hidden. -->
         <mesh name="Booster-T2_trunk" file="Booster-T2/trunk.STL" />
         <mesh name="Booster-T2_neck" file="Booster-T2/neck.STL" />
         <mesh name="Booster-T2_trunk_bottom" file="Booster-T2/trunk_bottom.STL" />
