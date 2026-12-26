@@ -34,7 +34,7 @@ constexpr const char* kCompetition = "large_advanced";
 
 // Team number of our team in the league (SPQR Team in config/teams.yaml).
 constexpr uint8_t kHomeTeamNumber = 19;
-// The opponent is not shown: it is registered as the "Invisibles" team.
+// The opponent is registered as the "Invisibles" team.
 constexpr uint8_t kAwayTeamNumber = 0;
 
 // Bits of game_controller_autoreferee::Features that the simulator relies on.
@@ -43,7 +43,8 @@ constexpr uint32_t kRefereeFeatures = (1u << 0)      // SWITCH_TO_SET
                                       | (1u << 2)    // SWITCH_TO_FINISHED
                                       | (1u << 3)    // BALL_OUT
                                       | (1u << 4)    // INVALID_GOAL
-                                      | (1u << 16);  // PLACE_BALL: kick-off, penalty kick, shoot-out and all other set plays
+                                      | (1u << 5)    // BALL_FREE: a set play is over once it has been taken
+                                      | (1u << 18);  // PLACE_BALL: kick-off, penalty kick, shoot-out and all other set plays
 
 constexpr float kRobotRadius = 0.25f;
 
@@ -115,6 +116,15 @@ bool freeJointAddresses(const mjModel* model, const char* bodyName, int& qposadr
     qposadr = model->jnt_qposadr[jntadr];
     qveladr = model->jnt_dofadr[jntadr];
     return true;
+}
+
+// Whether any part of one body touches any part of the other (both are the roots of their trees).
+bool inContact(const mjModel* model, const mjData* data, int bodyA, int bodyB) {
+    return std::any_of(data->contact, data->contact + data->ncon, [&](const mjContact& contact) {
+        int first = model->body_rootid[model->geom_bodyid[contact.geom[0]]];
+        int second = model->body_rootid[model->geom_bodyid[contact.geom[1]]];
+        return (first == bodyA && second == bodyB) || (first == bodyB && second == bodyA);
+    });
 }
 
 }  // namespace
@@ -310,22 +320,26 @@ void GameControllerBridge::update() {
         world.ball[2] = static_cast<float>(data->qpos[ballQpos + 2]);
     }
 
-    // Only our team is observed: the opponent is invisible to the referee.
+    const int ballBody = mj_name2id(model, mjOBJ_BODY, "ball");
     std::vector<std::shared_ptr<Team>> teams = TeamManager::instance().getTeams();
-    if (!teams.empty()) {
-        for (const std::shared_ptr<Robot>& robot : teams[0]->robots) {
+    for (size_t side = 0; side < std::min<size_t>(teams.size(), 2); ++side) {
+        for (const std::shared_ptr<Robot>& robot : teams[side]->robots) {
+            const std::string trunk = robot->name + "_Trunk";
             int qposadr = 0;
             int qveladr = 0;
-            if (robot->number < PlayerNumber_MIN || robot->number > PlayerNumber_MAX
-                || !freeJointAddresses(model, (robot->name + "_Trunk").c_str(), qposadr, qveladr)) {
+            if (robot->number < PlayerNumber_MIN || robot->number > PlayerNumber_MAX || !freeJointAddresses(model, trunk.c_str(), qposadr, qveladr)) {
                 continue;
+            }
+            // Who touched the ball decides who gets the next set play, and when the current one has been taken.
+            if (inContact(model, data, ballBody, mj_name2id(model, mjOBJ_BODY, trunk.c_str()))) {
+                gc_autoreferee_ball_contact(autoreferee_, gameController_, side == 0 ? Side::home : Side::away, robot->number);
             }
             // Yaw from the quaternion (w, x, y, z) stored in qpos.
             double w = data->qpos[qposadr + 3];
             double x = data->qpos[qposadr + 4];
             double y = data->qpos[qposadr + 5];
             double z = data->qpos[qposadr + 6];
-            AutorefereePlayer& player = world.players[0][robot->number - 1];
+            AutorefereePlayer& player = world.players[side][robot->number - 1];
             player.present = true;
             player.x = sign * static_cast<float>(data->qpos[qposadr + 0]);
             player.y = sign * static_cast<float>(data->qpos[qposadr + 1]);
